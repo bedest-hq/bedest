@@ -45,4 +45,46 @@ describe("ProviderLocal", () => {
     );
     expect(String(err)).toContain("Local storage upload failed");
   });
+
+  it("streams exactly the requested range, also across chunks", async () => {
+    const provider = new ProviderLocal(freshDir());
+    const bytes = Uint8Array.from({ length: 200_000 }, (_, i) => i % 251);
+    await provider.upload("video.mp4", bytes.buffer);
+
+    for (const [start, end] of [
+      [0, 0],
+      [10, 19],
+      [1_000, 150_000],
+      [199_990, 999_999],
+    ]) {
+      const last = Math.min(end, bytes.byteLength - 1);
+      const object = await provider.download("video.mp4", { start, end });
+      expect(object?.range).toEqual({ start, end: last, size: 200_000 });
+      expect(object?.contentLength).toBe(last - start + 1);
+      const body = await new Response(object?.stream).arrayBuffer();
+      expect(Buffer.from(body).equals(bytes.slice(start, last + 1))).toBe(true);
+    }
+  });
+
+  it("a range stream can be cancelled, and fails when the file is gone", async () => {
+    const provider = new ProviderLocal(freshDir());
+    await provider.upload("video.mp4", new Uint8Array(200_000).buffer);
+    const range = { start: 0, end: 199_999 };
+
+    const cancelled = await provider.download("video.mp4", range);
+    const reader = cancelled?.stream.getReader();
+    expect((await reader?.read())?.value?.byteLength).toBe(64 * 1024);
+    await reader?.cancel();
+
+    const gone = await provider.download("video.mp4", range);
+    await provider.delete("video.mp4");
+    const err = await gone?.stream
+      .getReader()
+      .read()
+      .then(
+        () => null,
+        (e: unknown) => e,
+      );
+    expect(String(err)).toContain("ENOENT");
+  });
 });

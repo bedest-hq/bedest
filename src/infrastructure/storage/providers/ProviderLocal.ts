@@ -1,5 +1,11 @@
 import path from "node:path";
-import { access, constants, mkdir } from "node:fs/promises";
+import {
+  access,
+  constants,
+  mkdir,
+  open,
+  type FileHandle,
+} from "node:fs/promises";
 import { logger } from "../../logger/logger";
 import {
   IByteRange,
@@ -7,6 +13,49 @@ import {
   IProvider,
   IStoredObject,
 } from "../interfaces/IProvider";
+
+const CHUNK_BYTES = 64 * 1024;
+
+/**
+ * Streams bytes `start` to `end` (inclusive) of a file. Reads them itself:
+ * `Bun.file().slice().stream()` returns the whole file on Bun 1.2.20. The
+ * file is opened on the first read, so an unused stream holds nothing.
+ */
+const streamPart = (
+  filePath: string,
+  { start, end }: IByteRange,
+): ReadableStream<Uint8Array> => {
+  let handle: FileHandle | undefined;
+  let position = start;
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        try {
+          handle ??= await open(filePath, "r");
+          const size = Math.min(CHUNK_BYTES, end - position + 1);
+          const chunk = new Uint8Array(size);
+          const { bytesRead } = await handle.read(chunk, 0, size, position);
+          if (bytesRead === 0) {
+            throw new Error("The file ended before the requested range");
+          }
+          controller.enqueue(chunk.subarray(0, bytesRead));
+          position += bytesRead;
+          if (position > end) {
+            await handle.close();
+            controller.close();
+          }
+        } catch (err) {
+          await handle?.close();
+          throw err;
+        }
+      },
+      async cancel() {
+        await handle?.close();
+      },
+    },
+    { highWaterMark: 0 },
+  );
+};
 
 export class ProviderLocal implements IProvider {
   private basePath: string;
@@ -61,7 +110,8 @@ export class ProviderLocal implements IProvider {
     key: string,
     range?: IByteRange,
   ): Promise<IStoredObject | null> {
-    const file = Bun.file(path.join(this.basePath, key));
+    const filePath = path.join(this.basePath, key);
+    const file = Bun.file(filePath);
     if (!(await file.exists())) {
       return null;
     }
@@ -69,7 +119,7 @@ export class ProviderLocal implements IProvider {
     if (range && range.start < file.size) {
       const end = Math.min(range.end, file.size - 1);
       return {
-        stream: file.slice(range.start, end + 1).stream(),
+        stream: streamPart(filePath, { start: range.start, end }),
         contentLength: end - range.start + 1,
         contentType,
         range: { start: range.start, end, size: file.size },
