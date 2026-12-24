@@ -5,6 +5,7 @@ import { RouterTenant } from "@f/tenant/routers/RouterTenant";
 import { RouterAuth } from "@f/auth/routers/RouterAuth";
 import { RouterSystem } from "@f/system/routers/RouterSystem";
 import { createRouterStorage } from "@f/storage/routers/RouterStorage";
+import { RouterStoragePublic } from "@f/storage/routers/RouterStoragePublic";
 import { RouterNotification } from "@f/notification/routers/RouterNotification";
 import { RouterBilling } from "@f/billing/routers/RouterBilling";
 import { RouterHealth } from "@f/health/routers/RouterHealth";
@@ -26,6 +27,7 @@ export const createRouter = (
     .use(RouterUser)
     .use(RouterTenant)
     .use(createRouterStorage(env))
+    .use(RouterStoragePublic)
     .use(RouterSystem)
     .use(RouterNotification);
 

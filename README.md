@@ -122,9 +122,21 @@ Every error has the same body:
 
 ### Storage
 
-`StorageManager` uses S3 (any S3-compatible store; `S3_FORCE_PATH_STYLE=true` for MinIO) when the `S3_*` credentials are set, otherwise `LOCAL_STORAGE_PATH`. Uploads are checked against `STORAGE_ALLOWED_TYPES` and `STORAGE_MAX_BYTES`; downloads are streamed from the provider (never buffered). Files are served with `X-Content-Type-Options: nosniff`, a sandboxing CSP and `Cross-Origin-Resource-Policy: same-site`; only JPEG/PNG/WebP/PDF are shown inline.
+`StorageManager` uses S3 (any S3-compatible store; `S3_FORCE_PATH_STYLE=true` for MinIO) when the `S3_*` credentials are set, otherwise `LOCAL_STORAGE_PATH`. Uploads are checked against `STORAGE_ALLOWED_TYPES` and `STORAGE_MAX_BYTES`; downloads are streamed from the provider (never buffered). Files are served with `X-Content-Type-Options: nosniff`, a sandboxing CSP and `Cross-Origin-Resource-Policy: same-site`; only JPEG/PNG/WebP/PDF and MP4/WebM are shown inline.
 
 Presigned uploads: `POST /storage/presign-upload` (signs type and size) → client `PUT`s the file to the URL → `POST /storage/:id/complete` checks size and type and makes the file `READY`. Files that are never completed are removed after 24 hours; soft-deleted files are purged after `STORAGE_PURGE_AFTER_DAYS`.
+
+**Videos** are opt-in: add `video/mp4` (and/or `video/webm`) to `STORAGE_ALLOWED_TYPES` and raise `STORAGE_MAX_BYTES` and `MAX_REQUEST_BODY_BYTES`. File responses answer single `Range` requests with `206 Partial Content`, so players can seek.
+
+**Public files.** Files need a session (`/storage/:id/view`, `/storage/:id/download`) unless they are marked public: send `isPublic=true` with the upload, or `PATCH /storage/:id` `{ "isPublic": true }` later (uploader or ADMIN). Visitors then load them from `GET /api/v1/public/files/:id`, on any site. Browsers and CDNs may cache them for five minutes, so a file made private or deleted can stay visible that long.
+
+**Using files in your own tables.** Reference them with a foreign key and nothing else is needed:
+
+```ts
+photoId: uuid().references(() => SStorage.id),
+```
+
+Bedest reads the foreign keys from the database: a file that an active row references cannot be deleted (`409`), and the purge job keeps a file while any row, even a soft-deleted one, references it. An id or URL stored **without** a foreign key is invisible to both checks. The table's RLS policy must honour `app.bypass_rls` like the built-in ones, or the `409` check cannot see its rows. To serve files behind your own access rule (for example a share link), check the rule in your service and call `ServiceStorage.get(c, id, range)`; it needs no session.
 
 ### Audit trail
 
@@ -226,6 +238,7 @@ The server validates its environment once at start (`EnvManager`, schema `VEnv`)
 | `RATE_LIMIT_PASSWORD_FORGOT_PER_HOUR` | no | `3` | Password-reset requests per hour per e-mail. |
 | `MAIL_PROVIDER` | yes | — | `smtp`, or `console` (development/test only; refused in production). |
 | `APP_PUBLIC_URL` | yes | — | Public URL of the web app (http/https, no query or fragment); e-mail links point here. |
+| `MAIL_LOCALE` | no | `en` | Language of the e-mails: `en` or `tr` (texts in `MailTemplates.ts`). |
 | `MAIL_FROM` | with smtp | — | Sender, e.g. `Bedest <no-reply@example.com>`. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | with smtp | — | SMTP server and credentials. |
 | `SMTP_SECURE` | no | `false` | TLS from the first byte (port 465); `false` uses STARTTLS when offered. |
@@ -262,7 +275,7 @@ The server validates its environment once at start (`EnvManager`, schema `VEnv`)
 * **Audit.** Append-only `system_audit_logs` (grants plus trigger); request bodies are scrubbed of secrets; failed logins record an e-mail hash, IP and user agent, never the password or address.
 * **Headers.** `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`, and `Strict-Transport-Security` in production. File responses add a sandboxing CSP.
 * **Logging.** One JSON line per request (method, route pattern, status, duration, user/tenant ids, `requestId`) — never bodies, cookies or query strings. An incoming `x-request-id` (8–128 safe characters) is reused, otherwise generated, and echoed in the response.
-* **Uploads.** Type allowlist and size limit for direct and presigned uploads; presigned files stay invisible until verified; only the uploader or an ADMIN deletes a file, never while it is an avatar or logo.
+* **Uploads.** Type allowlist and size limit for direct and presigned uploads; presigned files stay invisible until verified; only the uploader or an ADMIN deletes a file, never while another row references it. Files are private unless marked `isPublic`.
 
 ## Database roles & RLS
 

@@ -113,6 +113,8 @@ export const VEnv = t.Object({
   // E-mail [FEAT-06]: smtp, or console (development/test only: nothing is
   // delivered; refused when NODE_ENV=production).
   MAIL_PROVIDER: t.Union([t.Literal("console"), t.Literal("smtp")]),
+  // Language of the e-mails: en or tr (add more in MailTemplates).
+  MAIL_LOCALE: t.Union([t.Literal("en"), t.Literal("tr")], { default: "en" }),
   // Public base URL of the web app (http/https); e-mail links point here.
   APP_PUBLIC_URL: t.String({ minLength: 1, maxLength: 2048 }),
   // Sender of every e-mail, e.g. "Bedest <no-reply@example.com>" (smtp).

@@ -105,6 +105,7 @@ const test_env: TEnv = {
 
   // Nothing is delivered; tests read the in-memory messages [FEAT-06].
   MAIL_PROVIDER: "console",
+  MAIL_LOCALE: "en",
   APP_PUBLIC_URL: "http://localhost:5173",
   SMTP_SECURE: false,
 

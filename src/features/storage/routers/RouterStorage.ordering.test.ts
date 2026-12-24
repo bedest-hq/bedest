@@ -1,4 +1,4 @@
-import { describe, it, expect, spyOn } from "bun:test";
+import { afterEach, describe, it, expect, spyOn } from "bun:test";
 import { Elysia } from "elysia";
 import { eq } from "drizzle-orm";
 import { test_db, testHeaders } from "@/common/tests/TestManager.test";
@@ -13,6 +13,12 @@ const RouterStorage = createRouterStorage(routerTestEnv);
 const StorageManager = await import("@/infrastructure/storage/StorageManager");
 
 const app = new Elysia().use(ErrorHandler).use(RouterStorage);
+
+// spyOn returns the active spy: other test files must get the real methods.
+afterEach(() => {
+  spyOn(StorageManager.default, "upload").mockRestore();
+  spyOn(StorageManager.default, "delete").mockRestore();
+});
 
 const png = new Uint8Array([
   137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0,

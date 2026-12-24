@@ -3,6 +3,7 @@ import { SStorage } from "../schemas/SStorage";
 
 import { and, eq, lt, type SQL } from "drizzle-orm";
 import { logger } from "@/infrastructure/logger/logger";
+import { UtilDbReferences } from "@/infrastructure/database/UtilDbReferences";
 import StorageManager from "@/infrastructure/storage/StorageManager";
 import {
   IApp,
@@ -12,7 +13,6 @@ import {
   UtilTenantScope,
 } from "bedest-core";
 import { EUserRole } from "@f/user/enums/EUserRole";
-import { SUser } from "@f/user/schemas/SUser";
 import { STenant } from "@f/tenant/schemas/STenant";
 import { EStorageStatus } from "../enums/EStorageStatus";
 import { STORAGE_NAME_MAX } from "../validations/VStorageInput";
@@ -51,7 +51,11 @@ class ServiceStorage extends ServiceBaseTenant<typeof SStorage, string> {
    * object write removes the row, a failed row insert never writes an
    * object. The key extension comes from the MIME type, not the file name.
    */
-  async upload(c: ITenantUserApp, file: File) {
+  async upload(
+    c: ITenantUserApp,
+    file: File,
+    options: { isPublic?: boolean } = {},
+  ) {
     // storage_files.name is varchar(255): refuse before writing anything [QLT-11].
     if (file.name.length > STORAGE_NAME_MAX) {
       throw UtilHttp.fail(
@@ -68,6 +72,7 @@ class ServiceStorage extends ServiceBaseTenant<typeof SStorage, string> {
       size: file.size,
       status: EStorageStatus.PENDING,
       uploadedBy: c.session.userId,
+      isPublic: options.isPublic ?? false,
     });
 
     try {
@@ -87,25 +92,72 @@ class ServiceStorage extends ServiceBaseTenant<typeof SStorage, string> {
     return { id: res.id, key: key };
   }
 
-  async get(c: ITenantApp, id: string) {
+  /**
+   * A file of the caller's tenant; `range` is the request's Range header.
+   * Needs no session, so a feature with its own access rule (e.g. a share
+   * link) can serve files through it.
+   */
+  async get(c: ITenantApp, id: string, range?: string | null) {
     const fileRecord = await super.getById(c, id, {
       key: SStorage.key,
       mimeType: SStorage.mimeType,
       name: SStorage.name,
+      size: SStorage.size,
     });
+    return await this.open(fileRecord, range);
+  }
 
+  /**
+   * A file its owner made public, for visitors without a session. System
+   * scope: the visitor has no tenant, so the query itself admits only READY
+   * public files of an active tenant.
+   */
+  async getPublic(c: IApp, id: string, range?: string | null) {
+    const [fileRecord] = await UtilTenantScope.systemScope(c.db, (tx) =>
+      tx
+        .select({
+          key: SStorage.key,
+          mimeType: SStorage.mimeType,
+          name: SStorage.name,
+          size: SStorage.size,
+        })
+        .from(SStorage)
+        .innerJoin(STenant, eq(STenant.id, SStorage.tenantId))
+        .where(
+          and(
+            eq(SStorage.id, id),
+            eq(SStorage.isPublic, true),
+            eq(SStorage.status, EStorageStatus.READY),
+            eq(SStorage.isDeleted, false),
+            eq(STenant.isDeleted, false),
+          ),
+        )
+        .limit(1),
+    );
+    if (!fileRecord) {
+      throw UtilHttp.fail(404, "File not found");
+    }
+    return await this.open(fileRecord, range);
+  }
+
+  private async open<T extends { key: string; size: number }>(
+    metadata: T,
+    range?: string | null,
+  ) {
     // Streamed from the provider; a missing object is a 404 [BUG-18].
-    const object = await StorageManager.download(fileRecord.key);
+    const object = await StorageManager.download(
+      metadata.key,
+      UtilStorage.parseRange(range, metadata.size),
+    );
     if (!object) {
       throw UtilHttp.fail(404, "File content not found");
     }
-
-    return { object, metadata: fileRecord };
+    return { object, metadata };
   }
 
   /**
    * Only the uploader or an ADMIN/SYSTEM user may delete a file, and never
-   * while it is used as an avatar or logo [SEC-26]. Files from before
+   * while another row references it (avatar, logo, …) [SEC-26]. Files from before
    * SEC-26 have no uploader: only ADMIN/SYSTEM can delete those.
    */
   async remove(c: ITenantUserApp, id: string) {
@@ -113,14 +165,7 @@ class ServiceStorage extends ServiceBaseTenant<typeof SStorage, string> {
       uploadedBy: SStorage.uploadedBy,
     });
 
-    const privileged =
-      c.session.isSuperUser || c.session.role === EUserRole.ADMIN;
-    if (!privileged && file.uploadedBy !== c.session.userId) {
-      throw UtilHttp.fail(
-        403,
-        "Only the uploader or an admin can delete this file",
-      );
-    }
+    this.assertCanManage(c, file.uploadedBy, "delete this file");
 
     if (await this.isReferenced(c, id)) {
       throw UtilHttp.fail(409, "File is in use");
@@ -161,47 +206,64 @@ class ServiceStorage extends ServiceBaseTenant<typeof SStorage, string> {
     }
   }
 
-  /**
-   * Whether a user (avatar) or tenant (logo) points at the file: active
-   * ones only, or also soft-deleted ones (their foreign keys still block a
-   * hard delete). System scope: references from any tenant count.
-   */
-  private async isReferenced(
-    c: IApp,
-    id: string,
-    includeDeleted = false,
-  ): Promise<boolean> {
-    return await UtilTenantScope.systemScope(c.db, async (tx) => {
-      const [avatar] = await tx
-        .select({ id: SUser.id })
-        .from(SUser)
-        .where(
-          and(
-            eq(SUser.avatarId, id),
-            includeDeleted ? undefined : eq(SUser.isDeleted, false),
-          ),
-        )
-        .limit(1);
-      if (avatar) {
-        return true;
-      }
-      const [logo] = await tx
-        .select({ id: STenant.id })
-        .from(STenant)
-        .where(
-          and(
-            eq(STenant.logoId, id),
-            includeDeleted ? undefined : eq(STenant.isDeleted, false),
-          ),
-        )
-        .limit(1);
-      return logo !== undefined;
+  private assertCanManage(
+    c: ITenantUserApp,
+    uploadedBy: string | null,
+    action: string,
+  ) {
+    const privileged =
+      c.session.isSuperUser || c.session.role === EUserRole.ADMIN;
+    if (!privileged && uploadedBy !== c.session.userId) {
+      throw UtilHttp.fail(403, `Only the uploader or an admin can ${action}`);
+    }
+  }
+
+  /** Shares a file with everyone, or makes it private again (uploader or ADMIN/SYSTEM). */
+  async setPublic(c: ITenantUserApp, id: string, isPublic: boolean) {
+    const file = await super.getById(c, id, {
+      uploadedBy: SStorage.uploadedBy,
     });
+    this.assertCanManage(c, file.uploadedBy, "change this file");
+    return await super.update(c, id, { isPublic });
+  }
+
+  /**
+   * Whether any row points at the file through a foreign key, in the
+   * template's tables or in ones the application added. System scope:
+   * references from any tenant count.
+   */
+  private async isReferenced(c: IApp, id: string): Promise<boolean> {
+    return await UtilTenantScope.systemScope(c.db, async (tx) =>
+      UtilDbReferences.exists(tx, await UtilDbReferences.of(tx, SStorage), id),
+    );
+  }
+
+  /**
+   * Hard-deletes the row and its object together: the row first, so a
+   * foreign key that still holds it fails before the object is touched, and
+   * a failed object delete rolls the row back for the next run.
+   */
+  private async purge(c: IApp, row: { id: string; key: string }, job: string) {
+    try {
+      await UtilTenantScope.systemScope(c.db, async (tx) => {
+        await tx.delete(SStorage).where(eq(SStorage.id, row.id));
+        await StorageManager.delete(row.key);
+      });
+      return true;
+    } catch (err) {
+      logger.warn({ err, id: row.id }, `${job}: file delete failed`);
+      return false;
+    }
   }
 
   async presignUpload(
     c: ITenantUserApp,
-    data: { name: string; mimeType: string; size: number },
+    data: {
+      name: string;
+      mimeType: string;
+      size: number;
+      isPublic?: boolean;
+    },
   ) {
     // Fail before creating any row when presigning is unsupported [BUG-04].
     if (!StorageManager.supportsPresign()) {
@@ -231,6 +293,7 @@ class ServiceStorage extends ServiceBaseTenant<typeof SStorage, string> {
       size: data.size,
       status: EStorageStatus.PENDING,
       uploadedBy: c.session.userId,
+      isPublic: data.isPublic ?? false,
     });
 
     const uploadUrl = await StorageManager.getUploadUrl(
@@ -277,14 +340,7 @@ class ServiceStorage extends ServiceBaseTenant<typeof SStorage, string> {
       throw UtilHttp.fail(404, "File not found");
     }
 
-    const privileged =
-      c.session.isSuperUser || c.session.role === EUserRole.ADMIN;
-    if (!privileged && file.uploadedBy !== c.session.userId) {
-      throw UtilHttp.fail(
-        403,
-        "Only the uploader or an admin can complete this upload",
-      );
-    }
+    this.assertCanManage(c, file.uploadedBy, "complete this upload");
 
     if (file.status === EStorageStatus.READY) {
       return { id, status: EStorageStatus.READY };
@@ -334,9 +390,9 @@ class ServiceStorage extends ServiceBaseTenant<typeof SStorage, string> {
 
   /**
    * Job storage.purgeDeleted [FEAT-08]: for files soft-deleted before
-   * `olderThan`, delete the object, then hard-delete the row unless a user
-   * (avatar) or tenant (logo) still references it. A failed object delete
-   * keeps the row for the next run.
+   * `olderThan`, delete the row and its object unless another row (even a
+   * soft-deleted one) still references it. A failed delete keeps both for
+   * the next run.
    */
   async purgeDeleted(c: IApp, olderThan: Date) {
     const rows = await UtilTenantScope.systemScope(c.db, (tx) =>
@@ -347,24 +403,17 @@ class ServiceStorage extends ServiceBaseTenant<typeof SStorage, string> {
           and(eq(SStorage.isDeleted, true), lt(SStorage.deletedAt, olderThan)),
         ),
     );
+    const references = await UtilTenantScope.systemScope(c.db, (tx) =>
+      UtilDbReferences.of(tx, SStorage),
+    );
     let purged = 0;
     for (const row of rows) {
-      if (await this.isReferenced(c, row.id, true)) {
-        continue;
-      }
-      try {
-        await StorageManager.delete(row.key);
-      } catch (err) {
-        logger.warn(
-          { err, id: row.id },
-          "storage.purgeDeleted: object delete failed",
-        );
-        continue;
-      }
-      await UtilTenantScope.systemScope(c.db, (tx) =>
-        tx.delete(SStorage).where(eq(SStorage.id, row.id)),
+      const referenced = await UtilTenantScope.systemScope(c.db, (tx) =>
+        UtilDbReferences.exists(tx, references, row.id, true),
       );
-      purged++;
+      if (!referenced && (await this.purge(c, row, "storage.purgeDeleted"))) {
+        purged++;
+      }
     }
     return { purged };
   }
@@ -387,19 +436,9 @@ class ServiceStorage extends ServiceBaseTenant<typeof SStorage, string> {
     );
     let removed = 0;
     for (const row of rows) {
-      try {
-        await StorageManager.delete(row.key);
-      } catch (err) {
-        logger.warn(
-          { err, id: row.id },
-          "storage.cleanupPending: object delete failed",
-        );
-        continue;
+      if (await this.purge(c, row, "storage.cleanupPending")) {
+        removed++;
       }
-      await UtilTenantScope.systemScope(c.db, (tx) =>
-        tx.delete(SStorage).where(eq(SStorage.id, row.id)),
-      );
-      removed++;
     }
     return { removed };
   }

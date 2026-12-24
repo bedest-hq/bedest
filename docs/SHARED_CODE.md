@@ -11,9 +11,9 @@ Measured on branch `fix/review-remediation` (non-test `src/**/*.ts`): 72 files e
 | HTTP plumbing | `app/Shutdown.ts`, `app/Swagger.ts`, `app/plugins/PluginBodyLimit.ts`, `PluginCsrf.ts`, `PluginSecurityHeaders.ts`, `UtilOrigin.ts`, `infrastructure/error/ErrorHandler.ts`, `common/utils/UtilHttp.ts`, `common/types/IApiError.ts` |
 | Auth | `features/auth/routers/RouterAuth.ts`, `auth/utils/UtilAuth.ts`, `auth/validations/VPassword.ts`, `session/utils/UtilSessionCache.ts`, `session/schemas/SRevokedRefreshToken.ts` |
 | Users | `user/enums/EUserRole.ts`, `user/utils/UtilEmail.ts`, `user/validations/VUserRole.ts`, `VUserInput.ts` |
-| Storage | `storage/enums/EStorageStatus.ts`, `storage/validations/VStorageInput.ts`, `infrastructure/storage/providers/ProviderLocal.ts` |
+| Storage | `storage/enums/EStorageStatus.ts`, `storage/validations/VStorageInput.ts`, `storage/utils/UtilStorage.ts`, `storage/routers/RouterStoragePublic.ts` |
 | System | `system/routers/RouterSystem.ts`, `system/schemas/SSystemSetting.ts`, `health/services/ServiceHealth.ts` |
-| Infrastructure | `database/UtilDbSsl.ts`, `env/UtilEnv.ts`, `logger/logger.ts`, `ratelimit/UtilClientIp.ts`, `common/types/TEnv.ts` |
+| Infrastructure | `database/UtilDbSsl.ts`, `database/UtilDbReferences.ts`, `mail/MailTemplates.ts`, `env/UtilEnv.ts`, `logger/logger.ts`, `ratelimit/UtilClientIp.ts`, `common/types/TEnv.ts` |
 | Scripts | `scripts/UtilReset.ts`, `database/DatabaseReset.ts`, `Migrate.ts`, `ProvisionRoles.ts`, `UtilScriptDb.ts`, `seed/UtilSeedPassword.ts`, `storage/StorageReset.ts` |
 
 ## 2. Same module, template-specific differences
@@ -23,7 +23,7 @@ Measured on branch `fix/review-remediation` (non-test `src/**/*.ts`): 72 files e
 | Tenant id in tokens, sessions, rows (RLS) | `auth/validations/VJwtPayload.ts` (1), `session/schemas/SSession.ts` (8), `user/schemas/SUser.ts` (7), `storage/schemas/SStorage.ts` (14), `system/schemas/SSystemLog.ts` (14), `notification/schemas/SNotification.ts` (41), `app/Context.ts` (9), `user/utils/UtilUserPolicy.ts` (8) |
 | RLS scopes (`tenantScope` / `systemScope`) vs plain queries | `session/services/ServiceSession.ts` (157), `storage/services/ServiceStorage.ts` (182), `system/services/ServiceSystemLog.ts` (200), `notification/services/ServiceNotification.ts` (241), `user/services/ServiceUser.ts` (111), `auth/services/ServiceAuth.ts` (61), `scripts/seed/seed.ts` (76), `scripts/audit/RedactAuditLogs.ts` (10) |
 | Redis (SAAS only) | `infrastructure/websocket/WsManager.ts` (70), `ratelimit/RateLimitManager.ts` (65), `system/services/ServiceSystem.ts` (12), `health/routers/RouterHealth.ts` (9), `index.ts` (12) |
-| Presigned URLs, hardened file headers (SAAS only) | `infrastructure/storage/StorageManager.ts` (54), `providers/ProviderS3.ts` (33), `interfaces/IProvider.ts` (7), `storage/utils/UtilStorage.ts` (95), `storage/routers/RouterStorage.ts` (46) |
+| Presigned URLs (SAAS only) | `infrastructure/storage/StorageManager.ts`, `providers/ProviderS3.ts`, `providers/ProviderLocal.ts` (`head`), `interfaces/IProvider.ts`, `storage/routers/RouterStorage.ts` |
 | Environment, routes, wiring | `common/validations/VCommon.ts` (20), `env/EnvManager.ts` (7), `app/Router.ts` (18), `database/DbManager.ts` (6), `common/constants.ts` (3), `update/UpdateChecker.ts` (2), `system/plugins/PluginAudit.ts` (39), `user/routers/RouterUser.ts` (11), `notification/routers/RouterNotification.ts` (2), `system/routers/RouterSystemLog.ts` (2) |
 
 ## 3. Proposal (not implemented)

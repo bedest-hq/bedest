@@ -1,7 +1,12 @@
 import path from "node:path";
 import { access, constants, mkdir } from "node:fs/promises";
 import { logger } from "../../logger/logger";
-import { IObjectHead, IProvider, IStoredObject } from "../interfaces/IProvider";
+import {
+  IByteRange,
+  IObjectHead,
+  IProvider,
+  IStoredObject,
+} from "../interfaces/IProvider";
 
 export class ProviderLocal implements IProvider {
   private basePath: string;
@@ -52,16 +57,25 @@ export class ProviderLocal implements IProvider {
   }
 
   /** Streams the file; null when it does not exist, other errors throw [BUG-18]. */
-  async download(key: string): Promise<IStoredObject | null> {
+  async download(
+    key: string,
+    range?: IByteRange,
+  ): Promise<IStoredObject | null> {
     const file = Bun.file(path.join(this.basePath, key));
     if (!(await file.exists())) {
       return null;
     }
-    return {
-      stream: file.stream(),
-      contentLength: file.size,
-      contentType: file.type || undefined,
-    };
+    const contentType = file.type || undefined;
+    if (range && range.start < file.size) {
+      const end = Math.min(range.end, file.size - 1);
+      return {
+        stream: file.slice(range.start, end + 1).stream(),
+        contentLength: end - range.start + 1,
+        contentType,
+        range: { start: range.start, end, size: file.size },
+      };
+    }
+    return { stream: file.stream(), contentLength: file.size, contentType };
   }
 
   /** Size and type (from the key extension); null when missing [FEAT-12]. */
