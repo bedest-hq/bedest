@@ -1,6 +1,13 @@
 import { STenant } from "@f/tenant/schemas/STenant";
 import { baseColumns, UtilDbSchema } from "bedest-core";
-import { uuid, pgTable, varchar, integer, index } from "drizzle-orm/pg-core";
+import {
+  uuid,
+  pgTable,
+  varchar,
+  integer,
+  index,
+  boolean,
+} from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { EStorageStatus, EStorageStatusPg } from "../enums/EStorageStatus";
 
@@ -19,6 +26,8 @@ export const SStorage = pgTable(
     // Uploader (users.id); null for files uploaded before SEC-26. No FK:
     // users already reference storage_files (avatarId).
     uploadedBy: uuid(),
+    // Served without a session at /public/files/:id; private by default.
+    isPublic: boolean().notNull().default(false),
   },
   (t) => [
     UtilDbSchema.activeIndex("idx_storage_active", t.id),

@@ -10,7 +10,22 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { UtilHttp } from "@/common/utils/UtilHttp";
 import EnvManager from "../../env/EnvManager";
 import { logger } from "../../logger/logger";
-import { IObjectHead, IProvider, IStoredObject } from "../interfaces/IProvider";
+import {
+  IByteRange,
+  IObjectHead,
+  IProvider,
+  IStoredObject,
+} from "../interfaces/IProvider";
+
+/** Whether an S3 error carries the HTTP status `code`. */
+const hasStatus = (error: unknown, code: number): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  "$metadata" in error &&
+  typeof error.$metadata === "object" &&
+  error.$metadata !== null &&
+  "httpStatusCode" in error.$metadata &&
+  error.$metadata.httpStatusCode === code;
 
 /** "No such object": NoSuchKey / NotFound or any HTTP 404 [BUG-18]. */
 const isNotFound = (error: unknown): boolean => {
@@ -23,13 +38,19 @@ const isNotFound = (error: unknown): boolean => {
   ) {
     return true;
   }
-  return (
-    "$metadata" in error &&
-    typeof error.$metadata === "object" &&
-    error.$metadata !== null &&
-    "httpStatusCode" in error.$metadata &&
-    error.$metadata.httpStatusCode === 404
-  );
+  return hasStatus(error, 404);
+};
+
+/** The part S3 returned: "bytes 0-99/1234". */
+const parseContentRange = (value: string | undefined) => {
+  const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(value ?? "");
+  return match
+    ? {
+        start: Number(match[1]),
+        end: Number(match[2]),
+        size: Number(match[3]),
+      }
+    : undefined;
 };
 
 export class ProviderS3 implements IProvider {
@@ -118,12 +139,16 @@ export class ProviderS3 implements IProvider {
    * null (404); any other failure is a 502, not a fake "not found"
    * [BUG-18].
    */
-  async download(key: string): Promise<IStoredObject | null> {
+  async download(
+    key: string,
+    range?: IByteRange,
+  ): Promise<IStoredObject | null> {
     try {
       const res = await this.client.send(
         new GetObjectCommand({
           Bucket: this.bucket,
           Key: key,
+          Range: range ? `bytes=${range.start}-${range.end}` : undefined,
         }),
       );
 
@@ -136,10 +161,14 @@ export class ProviderS3 implements IProvider {
         contentLength: res.ContentLength,
         contentType: res.ContentType,
         etag: res.ETag,
+        range: parseContentRange(res.ContentRange),
       };
     } catch (error) {
       if (isNotFound(error)) {
         return null;
+      }
+      if (hasStatus(error, 416)) {
+        throw UtilHttp.fail(416);
       }
       logger.error({ err: error, key }, "Failed to download file from S3");
       throw UtilHttp.fail(502, "Storage backend error");

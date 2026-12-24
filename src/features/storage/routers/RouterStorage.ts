@@ -21,7 +21,9 @@ export const createRouterStorage = (env: TStorageEnv) =>
     .post(
       "/upload",
       async ({ body, userRuntime }) => {
-        const res = await ServiceStorage.upload(userRuntime, body.file);
+        const res = await ServiceStorage.upload(userRuntime, body.file, {
+          isPublic: body.isPublic,
+        });
         return res;
       },
       {
@@ -31,6 +33,8 @@ export const createRouterStorage = (env: TStorageEnv) =>
             maxSize: UtilStorage.maxBytes(env),
             type: UtilStorage.allowedTypes(env),
           }),
+          // Served without a session at /public/files/:id (default: private).
+          isPublic: t.Optional(t.BooleanString()),
         }),
         response: t.Object({
           id: VId,
@@ -47,6 +51,7 @@ export const createRouterStorage = (env: TStorageEnv) =>
           name: SStorage.name,
           mimeType: SStorage.mimeType,
           size: SStorage.size,
+          isPublic: SStorage.isPublic,
           createdAt: SStorage.createdAt,
         });
         return res;
@@ -59,9 +64,26 @@ export const createRouterStorage = (env: TStorageEnv) =>
             name: VString,
             mimeType: VString,
             size: t.Number(),
+            isPublic: t.Boolean(),
             createdAt: t.Date(),
           }),
         ),
+      },
+    )
+    .patch(
+      "/:id",
+      async ({ params, body, userRuntime }) => {
+        return await ServiceStorage.setPublic(
+          userRuntime,
+          params.id,
+          body.isPublic,
+        );
+      },
+      {
+        params: t.Object({ id: VId }),
+        body: t.Object({ isPublic: t.Boolean() }),
+        response: t.Object({ success: t.Boolean() }),
+        audit: { entity: "storage", action: "VISIBILITY_CHANGED" },
       },
     )
     .delete(
@@ -76,10 +98,11 @@ export const createRouterStorage = (env: TStorageEnv) =>
     )
     .get(
       "/:id/download",
-      async ({ params, userRuntime }) => {
+      async ({ params, request, userRuntime }) => {
         const { object, metadata } = await ServiceStorage.get(
           userRuntime,
           params.id,
+          request.headers.get("range"),
         );
         return UtilStorage.fileResponse(object, metadata, "attachment");
       },
@@ -87,10 +110,11 @@ export const createRouterStorage = (env: TStorageEnv) =>
     )
     .get(
       "/:id/view",
-      async ({ params, userRuntime }) => {
+      async ({ params, request, userRuntime }) => {
         const { object, metadata } = await ServiceStorage.get(
           userRuntime,
           params.id,
+          request.headers.get("range"),
         );
         // Inline only for inline-safe types; always nosniff + sandbox [SEC-10].
         return UtilStorage.fileResponse(object, metadata, "inline");
@@ -108,6 +132,7 @@ export const createRouterStorage = (env: TStorageEnv) =>
           name: VStorageInput.name,
           mimeType: VStorageInput.mimeType,
           size: t.Integer({ minimum: 1 }),
+          isPublic: t.Optional(t.Boolean()),
         }),
         response: t.Object({
           uploadUrl: VString,

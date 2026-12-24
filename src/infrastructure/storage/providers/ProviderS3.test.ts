@@ -252,3 +252,39 @@ describe("ProviderS3 writes", () => {
     expect(String(del)).toContain("S3 storage delete failed");
   });
 });
+
+describe("S3 ranges", () => {
+  it("asks for the part and reports what S3 returned", async () => {
+    const client = fakeClient();
+    const output: GetObjectCommandOutput = {
+      $metadata: { httpStatusCode: 206 },
+      Body: objectBody("ell"),
+      ContentLength: 3,
+      ContentRange: "bytes 1-3/5",
+    };
+    const send = spyOn(client, "send").mockImplementation(() =>
+      Promise.resolve(output),
+    );
+    const provider = withEnv(S3_ENV, () => new ProviderS3({ client }));
+
+    const res = await provider.download("k", { start: 1, end: 3 });
+    expect(send.mock.calls[0]?.[0].input).toMatchObject({ Range: "bytes=1-3" });
+    expect(res).toMatchObject({
+      contentLength: 3,
+      range: { start: 1, end: 3, size: 5 },
+    });
+  });
+
+  it("a range S3 cannot satisfy is a 416, not a backend error", async () => {
+    const client = fakeClient();
+    const provider = withEnv(S3_ENV, () => new ProviderS3({ client }));
+    spyOn(client, "send").mockImplementation(() =>
+      Promise.reject(s3Error("InvalidRange", 416)),
+    );
+    const err = await provider.download("k", { start: 9, end: 9 }).then(
+      () => "no-throw",
+      (e: unknown) => e,
+    );
+    expect(codeOf(err)).toBe(416);
+  });
+});

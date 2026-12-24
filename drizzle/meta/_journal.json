@@ -176,6 +176,13 @@
       "when": 1794223071721,
       "tag": "0024_user_tokens_force_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798109284007,
+      "tag": "0025_storage_is_public",
+      "breakpoints": true
     }
   ]
 }
