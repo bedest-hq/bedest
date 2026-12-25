@@ -120,6 +120,18 @@ Every error has the same body:
 
 `WsManager` keeps one registry entry per connection. `ServiceNotification` persists events and pushes them to a user or a tenant topic; with `REDIS_URL` the push is published so every node delivers it. A socket closes with `4001` when its access token expires (the client refreshes and reconnects) and with `1008` when its session is revoked. Notifications are best-effort: a failed push never fails the calling request.
 
+To tell users about something, from a request or from a job:
+
+```ts
+await ServiceNotification.create(c, {
+  event: "invoice.paid",
+  payload: { invoiceId },
+  to: [ownerId], // or "tenant": one broadcast for everyone
+});
+```
+
+Users who are deleted, not active yet or in another tenant are skipped. Open clients receive `{ event: "notification.created", payload }`, where `payload` is an item of `GET /notifications`. Inside your own transaction use `createInTx`, and `push` its result after the commit.
+
 ### Storage
 
 `StorageManager` uses S3 (any S3-compatible store; `S3_FORCE_PATH_STYLE=true` for MinIO) when the `S3_*` credentials are set, otherwise `LOCAL_STORAGE_PATH`. Uploads are checked against `STORAGE_ALLOWED_TYPES` and `STORAGE_MAX_BYTES` (`STORAGE_PRESIGN_MAX_BYTES` for presigned ones); downloads are streamed from the provider (never buffered). Files are served with `X-Content-Type-Options: nosniff`, a sandboxing CSP and `Cross-Origin-Resource-Policy: same-site`; only JPEG/PNG/WebP/PDF and MP4/WebM are shown inline.

@@ -1,11 +1,133 @@
+import { SUser } from "@f/user/schemas/SUser";
+import { EUserStatus } from "@f/user/enums/EUserStatus";
+import { logger } from "@/infrastructure/logger/logger";
+import WsManager from "@/infrastructure/websocket/WsManager";
 import { UtilHttp } from "@/common/utils/UtilHttp";
 import { UtilCursor } from "@/common/utils/UtilCursor";
 import { SNotification, SNotificationRead } from "../schemas/SNotification";
-import { and, count, desc, eq, lt, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 
-import { IApp, ITenantUserApp, UtilTenantScope } from "bedest-core";
+import {
+  IApp,
+  ITenantApp,
+  ITenantUserApp,
+  UtilTenantScope,
+  type TDbOrTx,
+} from "bedest-core";
+
+/** WebSocket event that carries a new notification to its readers. */
+export const NOTIFICATION_CREATED = "notification.created";
+
+export interface INotificationInput {
+  /** What happened, in the application's own terms ("invoice.paid"). */
+  event: string;
+  /** What the client needs to write the text and the link, as JSON. */
+  payload?: Record<string, unknown>;
+  /** Ids of the users to notify, or everyone in the tenant (a broadcast). */
+  to: string[] | "tenant";
+}
+
+/** A stored notification that is not pushed yet. */
+interface ICreatedNotification {
+  id: string;
+  userId: string | null;
+  event: string;
+  payload: Record<string, unknown>;
+  createdAt: Date | null;
+}
 
 class ServiceNotification {
+  /**
+   * Stores a notification for users of the tenant and pushes it to the open
+   * clients. Works without a session, so jobs can call it too.
+   *
+   *   await ServiceNotification.create(c, {
+   *     event: "invoice.paid",
+   *     payload: { invoiceId },
+   *     to: [ownerId],
+   *   });
+   *
+   * Users who cannot read it (unknown, of another tenant, invited, deleted)
+   * are left out, not an error. The result has one row per notification
+   * written: an empty one means that nobody was notified.
+   */
+  async create(c: ITenantApp, input: INotificationInput) {
+    const created = await UtilTenantScope.tenantScope(c, (tx) =>
+      this.createInTx(tx, c, input),
+    );
+    this.push(c.tenantId, created);
+    return created;
+  }
+
+  /**
+   * `create` as part of a larger transaction (a tenant or system scope).
+   * Nothing is pushed: call `push` with the result after the commit, so
+   * that nobody is told about something that was rolled back.
+   */
+  async createInTx(
+    tx: TDbOrTx,
+    { tenantId, nowDatetime }: Pick<ITenantApp, "tenantId" | "nowDatetime">,
+    { event, payload = {}, to }: INotificationInput,
+  ): Promise<ICreatedNotification[]> {
+    const base = { tenantId, event, payload, createdAt: nowDatetime };
+    const rows =
+      to === "tenant"
+        ? [{ ...base, isBroadcast: true }]
+        : (await this.readers(tx, tenantId, to)).map((userId) => ({
+            ...base,
+            userId,
+          }));
+    if (rows.length === 0) {
+      return [];
+    }
+    return await tx.insert(SNotification).values(rows).returning({
+      id: SNotification.id,
+      userId: SNotification.userId,
+      event: SNotification.event,
+      payload: SNotification.payload,
+      createdAt: SNotification.createdAt,
+    });
+  }
+
+  /**
+   * Those of `userIds` who can read a notification of the tenant. Filters
+   * by tenant itself: a SYSTEM user's scope sees every tenant.
+   */
+  private async readers(tx: TDbOrTx, tenantId: string, userIds: string[]) {
+    if (userIds.length === 0) {
+      return [];
+    }
+    const users = await tx
+      .select({ id: SUser.id })
+      .from(SUser)
+      .where(
+        and(
+          inArray(SUser.id, userIds),
+          eq(SUser.tenantId, tenantId),
+          eq(SUser.status, EUserStatus.ACTIVE),
+          eq(SUser.isDeleted, false),
+        ),
+      );
+    return users.map((user) => user.id);
+  }
+
+  /** Sends stored notifications to the open clients; never throws. */
+  push(tenantId: string, created: ICreatedNotification[]) {
+    for (const { userId, ...rest } of created) {
+      // The same fields as an item of GET /notifications.
+      const item = { ...rest, isRead: false, readAt: null };
+      try {
+        if (userId) {
+          WsManager.publishToUser(userId, NOTIFICATION_CREATED, item);
+        } else {
+          WsManager.publishToTenant(tenantId, NOTIFICATION_CREATED, item);
+        }
+      } catch (err) {
+        logger.warn({ err, id: item.id }, "notification: push failed");
+      }
+    }
+  }
+
   async getAll(
     c: ITenantUserApp,
     query: {
