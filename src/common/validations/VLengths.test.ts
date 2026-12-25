@@ -146,5 +146,7 @@ describe("QLT-11: inputs are bounded by their columns", () => {
       message: "File name is longer than 255 characters",
     });
     expect(put).not.toHaveBeenCalled();
+    // A spy left behind breaks the storage tests that run after this file.
+    put.mockRestore();
   });
 });

@@ -85,6 +85,9 @@ export class ProviderS3 implements IProvider {
         },
         // Configurable: path-style for MinIO, virtual-hosted for AWS [BUG-18].
         forcePathStyle: this.pathStyle,
+        // By default the SDK signs the checksum of an empty body into
+        // presigned upload URLs, and stores that verify it refuse the file.
+        requestChecksumCalculation: "WHEN_REQUIRED",
       });
   }
 

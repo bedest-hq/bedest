@@ -1,3 +1,5 @@
+import { sql } from "drizzle-orm";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { TDb } from "bedest-core";
 import EnvManager from "@/infrastructure/env/EnvManager";
@@ -13,6 +15,21 @@ import { UtilScriptDb, VMigrationEnv } from "./UtilScriptDb";
  */
 export async function runMigrations(db: TDb, migrationsFolder: string) {
   await migrate(db, { migrationsFolder });
+
+  // drizzle only looks at the newest applied migration: one that was merged
+  // in later with an older timestamp is skipped without a word.
+  const { rows } = await db.execute<{ created_at: string }>(
+    sql`SELECT created_at FROM drizzle.__drizzle_migrations`,
+  );
+  const applied = new Set(rows.map((row) => Number(row.created_at)));
+  const skipped = readMigrationFiles({ migrationsFolder }).filter(
+    (migration) => !applied.has(migration.folderMillis),
+  );
+  if (skipped.length > 0) {
+    throw new Error(
+      `${skipped.length} migration(s) skipped: newer ones had already been applied. Generate them again so that they come last (README, "Migrations").`,
+    );
+  }
 }
 
 async function main() {
