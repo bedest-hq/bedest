@@ -1,4 +1,5 @@
 import EnvManager from "@/infrastructure/env/EnvManager";
+import { EErrorCode } from "@/common/enums/EErrorCode";
 import { UtilHttp } from "@/common/utils/UtilHttp";
 import { SStorage } from "../schemas/SStorage";
 
@@ -63,10 +64,10 @@ class ServiceStorage extends ServiceBaseTenant<typeof SStorage, string> {
   ) {
     // storage_files.name is varchar(255): refuse before writing anything [QLT-11].
     if (file.name.length > STORAGE_NAME_MAX) {
-      throw UtilHttp.fail(
-        400,
-        `File name is longer than ${STORAGE_NAME_MAX} characters`,
-      );
+      throw UtilHttp.fail(400, {
+        code: EErrorCode.FILE_NAME_TOO_LONG,
+        message: `File name is longer than ${STORAGE_NAME_MAX} characters`,
+      });
     }
     const key = `${c.tenantId}/${crypto.randomUUID()}.${storageExtensionFor(file.type)}`;
 
@@ -140,7 +141,10 @@ class ServiceStorage extends ServiceBaseTenant<typeof SStorage, string> {
         .limit(1),
     );
     if (!fileRecord) {
-      throw UtilHttp.fail(404, "File not found");
+      throw UtilHttp.fail(404, {
+        code: EErrorCode.FILE_NOT_FOUND,
+        message: "File not found",
+      });
     }
     return await this.open(fileRecord, range);
   }
@@ -155,7 +159,10 @@ class ServiceStorage extends ServiceBaseTenant<typeof SStorage, string> {
       UtilStorage.parseRange(range, metadata.size),
     );
     if (!object) {
-      throw UtilHttp.fail(404, "File content not found");
+      throw UtilHttp.fail(404, {
+        code: EErrorCode.FILE_NOT_FOUND,
+        message: "File content not found",
+      });
     }
     return { object, metadata };
   }
@@ -173,7 +180,10 @@ class ServiceStorage extends ServiceBaseTenant<typeof SStorage, string> {
     this.assertCanManage(c, file.uploadedBy, "delete this file");
 
     if (await this.isReferenced(c, id)) {
-      throw UtilHttp.fail(409, "File is in use");
+      throw UtilHttp.fail(409, {
+        code: EErrorCode.FILE_IN_USE,
+        message: "File is in use",
+      });
     }
 
     // Soft delete only; the object is removed by the purge job [BUG-03].
@@ -204,10 +214,16 @@ class ServiceStorage extends ServiceBaseTenant<typeof SStorage, string> {
           .limit(1),
     );
     if (!file) {
-      throw UtilHttp.fail(404, "File not found");
+      throw UtilHttp.fail(404, {
+        code: EErrorCode.FILE_NOT_FOUND,
+        message: "File not found",
+      });
     }
     if (file.status !== EStorageStatus.READY) {
-      throw UtilHttp.fail(400, "File is not ready");
+      throw UtilHttp.fail(400, {
+        code: EErrorCode.FILE_NOT_READY,
+        message: "File is not ready",
+      });
     }
   }
 
@@ -219,7 +235,10 @@ class ServiceStorage extends ServiceBaseTenant<typeof SStorage, string> {
     const privileged =
       c.session.isSuperUser || c.session.role === EUserRole.ADMIN;
     if (!privileged && uploadedBy !== c.session.userId) {
-      throw UtilHttp.fail(403, `Only the uploader or an admin can ${action}`);
+      throw UtilHttp.fail(403, {
+        code: EErrorCode.FILE_NOT_YOURS,
+        message: `Only the uploader or an admin can ${action}`,
+      });
     }
   }
 
@@ -272,21 +291,24 @@ class ServiceStorage extends ServiceBaseTenant<typeof SStorage, string> {
   ) {
     // Fail before creating any row when presigning is unsupported [BUG-04].
     if (!StorageManager.supportsPresign()) {
-      throw UtilHttp.fail(
-        501,
-        "The active storage provider does not support presigned URLs",
-      );
+      throw UtilHttp.fail(501, {
+        code: EErrorCode.PRESIGN_UNSUPPORTED,
+        message: "The active storage provider does not support presigned URLs",
+      });
     }
     // Same allowlist as direct uploads [SEC-10]; the size may differ.
     if (!UtilStorage.allowedTypes().includes(data.mimeType)) {
-      throw UtilHttp.fail(400, `File type ${data.mimeType} is not allowed`);
+      throw UtilHttp.fail(400, {
+        code: EErrorCode.FILE_TYPE_NOT_ALLOWED,
+        message: `File type ${data.mimeType} is not allowed`,
+      });
     }
     const maxBytes = presignMaxBytes();
     if (data.size > maxBytes) {
-      throw UtilHttp.fail(
-        400,
-        `File exceeds the maximum size of ${maxBytes} bytes`,
-      );
+      throw UtilHttp.fail(400, {
+        code: EErrorCode.FILE_TOO_LARGE,
+        message: `File exceeds the maximum size of ${maxBytes} bytes`,
+      });
     }
 
     const key = `${c.tenantId}/${crypto.randomUUID()}.${storageExtensionFor(data.mimeType)}`;
@@ -343,7 +365,10 @@ class ServiceStorage extends ServiceBaseTenant<typeof SStorage, string> {
         .limit(1),
     );
     if (!file) {
-      throw UtilHttp.fail(404, "File not found");
+      throw UtilHttp.fail(404, {
+        code: EErrorCode.FILE_NOT_FOUND,
+        message: "File not found",
+      });
     }
 
     this.assertCanManage(c, file.uploadedBy, "complete this upload");
@@ -354,7 +379,10 @@ class ServiceStorage extends ServiceBaseTenant<typeof SStorage, string> {
 
     const head = await StorageManager.head(file.key);
     if (!head) {
-      throw UtilHttp.fail(400, "The file has not been uploaded yet");
+      throw UtilHttp.fail(400, {
+        code: EErrorCode.UPLOAD_MISSING,
+        message: "The file has not been uploaded yet",
+      });
     }
 
     if (
@@ -368,10 +396,10 @@ class ServiceStorage extends ServiceBaseTenant<typeof SStorage, string> {
         // The row stays PENDING; storage.cleanupPending retries [FEAT-08].
         logger.warn({ err, id }, "storage.complete: object delete failed");
       }
-      throw UtilHttp.fail(
-        400,
-        "The uploaded file does not match the declared size or type",
-      );
+      throw UtilHttp.fail(400, {
+        code: EErrorCode.UPLOAD_MISMATCH,
+        message: "The uploaded file does not match the declared size or type",
+      });
     }
 
     await UtilTenantScope.tenantScope(c, (tx) =>

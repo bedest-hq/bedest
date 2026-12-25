@@ -24,9 +24,17 @@ const app = new Elysia()
     throw status(400, "Missing tenant header");
   })
   .get("/fail", () => {
-    throw UtilHttp.fail(409, "File is in use", [
-      { field: "id", message: "referenced" },
-    ]);
+    throw UtilHttp.fail(
+      409,
+      { code: "FILE_IN_USE", message: "File is in use" },
+      [{ field: "id", message: "referenced" }],
+    );
+  })
+  .get("/by-hand", () => {
+    throw status(409, { error: "Conflict", message: "Built by hand" });
+  })
+  .get("/plan", () => {
+    throw status(403, { error: "Forbidden", message: "PLAN_UPGRADE_REQUIRED" });
   })
   .get("/pg/:code", ({ params }) => {
     throw pgError(params.code);
@@ -52,7 +60,7 @@ const envelope = async (res: Response) => ({
   body: await res.json(),
 });
 
-describe("BUG-14: one error envelope { error, message?, details? }", () => {
+describe("BUG-14: one error envelope { error, code, message?, details? }", () => {
   it("[BUG-14] validation errors: 400 Bad Request with field details", async () => {
     const res = await req("POST", "/validate", {
       headers: { "content-type": "application/json" },
@@ -62,6 +70,7 @@ describe("BUG-14: one error envelope { error, message?, details? }", () => {
     expect(code).toBe(400);
     expect(body).toMatchObject({
       error: "Bad Request",
+      code: "VALIDATION_FAILED",
       message: "Validation failed",
     });
     expect(body.details).toEqual([expect.objectContaining({ field: "name" })]);
@@ -70,7 +79,7 @@ describe("BUG-14: one error envelope { error, message?, details? }", () => {
   it("[BUG-14] unknown route: 404 { error: Not Found }", async () => {
     expect(await envelope(await req("GET", "/nowhere"))).toEqual({
       status: 404,
-      body: { error: "Not Found" },
+      body: { error: "Not Found", code: "NOT_FOUND" },
     });
   });
 
@@ -81,20 +90,24 @@ describe("BUG-14: one error envelope { error, message?, details? }", () => {
     });
     expect(await envelope(res)).toEqual({
       status: 400,
-      body: { error: "Bad Request", message: "Malformed request body" },
+      body: {
+        error: "Bad Request",
+        code: "MALFORMED_BODY",
+        message: "Malformed request body",
+      },
     });
   });
 
   it("[BUG-14] a bare status() gets the reason phrase as error", async () => {
-    for (const [code, phrase] of [
-      [401, "Unauthorized"],
-      [403, "Forbidden"],
-      [404, "Not Found"],
-      [503, "Service Unavailable"],
+    for (const [code, phrase, errorCode] of [
+      [401, "Unauthorized", "UNAUTHORIZED"],
+      [403, "Forbidden", "FORBIDDEN"],
+      [404, "Not Found", "NOT_FOUND"],
+      [503, "Service Unavailable", "SERVICE_UNAVAILABLE"],
     ] as const) {
       expect(await envelope(await req("GET", `/bare/${code}`))).toEqual({
         status: code,
-        body: { error: phrase },
+        body: { error: phrase, code: errorCode },
       });
     }
   });
@@ -102,11 +115,19 @@ describe("BUG-14: one error envelope { error, message?, details? }", () => {
   it("[BUG-14] status(code, { message }) and status(code, 'text') keep the text as message", async () => {
     expect(await envelope(await req("GET", "/message"))).toEqual({
       status: 401,
-      body: { error: "Unauthorized", message: "Wrong current password" },
+      body: {
+        error: "Unauthorized",
+        code: "UNAUTHORIZED",
+        message: "Wrong current password",
+      },
     });
     expect(await envelope(await req("GET", "/text"))).toEqual({
       status: 400,
-      body: { error: "Bad Request", message: "Missing tenant header" },
+      body: {
+        error: "Bad Request",
+        code: "BAD_REQUEST",
+        message: "Missing tenant header",
+      },
     });
   });
 
@@ -115,27 +136,63 @@ describe("BUG-14: one error envelope { error, message?, details? }", () => {
       status: 409,
       body: {
         error: "Conflict",
+        code: "FILE_IN_USE",
         message: "File is in use",
         details: [{ field: "id", message: "referenced" }],
       },
     });
   });
 
+  it("an envelope built without a code gets the one of its status", async () => {
+    expect(await envelope(await req("GET", "/by-hand"))).toEqual({
+      status: 409,
+      body: { error: "Conflict", code: "CONFLICT", message: "Built by hand" },
+    });
+  });
+
+  it("bedest-core's PLAN_UPGRADE_REQUIRED message is the code too", async () => {
+    expect(await envelope(await req("GET", "/plan"))).toEqual({
+      status: 403,
+      body: {
+        error: "Forbidden",
+        code: "PLAN_UPGRADE_REQUIRED",
+        message: "PLAN_UPGRADE_REQUIRED",
+      },
+    });
+  });
+
   it("[BUG-14] Postgres error codes map to client errors", async () => {
-    const expected: Record<string, [number, string, string]> = {
-      "23505": [409, "Conflict", "Resource already exists"],
-      "23503": [400, "Bad Request", "Related record does not exist"],
-      "22P02": [400, "Bad Request", "Invalid value"],
-      "22001": [400, "Bad Request", "Value too long"],
-      "23502": [400, "Bad Request", "Missing required value"],
-      "40001": [409, "Conflict", "Concurrent update, retry the request"],
-      "40P01": [409, "Conflict", "Concurrent update, retry the request"],
-      "57014": [503, "Service Unavailable", "Query timed out"],
+    const expected: Record<string, [number, string, string, string]> = {
+      "23505": [409, "Conflict", "Resource already exists", "ALREADY_EXISTS"],
+      "23503": [
+        400,
+        "Bad Request",
+        "Related record does not exist",
+        "RELATED_RECORD_MISSING",
+      ],
+      "22P02": [400, "Bad Request", "Invalid value", "INVALID_VALUE"],
+      "22001": [400, "Bad Request", "Value too long", "VALUE_TOO_LONG"],
+      "23502": [400, "Bad Request", "Missing required value", "VALUE_REQUIRED"],
+      "40001": [
+        409,
+        "Conflict",
+        "Concurrent update, retry the request",
+        "CONCURRENT_UPDATE",
+      ],
+      "40P01": [
+        409,
+        "Conflict",
+        "Concurrent update, retry the request",
+        "CONCURRENT_UPDATE",
+      ],
+      "57014": [503, "Service Unavailable", "Query timed out", "QUERY_TIMEOUT"],
     };
-    for (const [pg, [code, error, message]] of Object.entries(expected)) {
+    for (const [pg, [code, error, message, errorCode]] of Object.entries(
+      expected,
+    )) {
       expect(await envelope(await req("GET", `/pg/${pg}`))).toEqual({
         status: code,
-        body: { error, message },
+        body: { error, code: errorCode, message },
       });
     }
   });
@@ -143,7 +200,7 @@ describe("BUG-14: one error envelope { error, message?, details? }", () => {
   it("[BUG-14] anything else is a 500 without internal details", async () => {
     expect(await envelope(await req("GET", "/boom"))).toEqual({
       status: 500,
-      body: { error: "Internal Server Error" },
+      body: { error: "Internal Server Error", code: "INTERNAL_SERVER_ERROR" },
     });
   });
 
@@ -153,7 +210,11 @@ describe("BUG-14: one error envelope { error, message?, details? }", () => {
     });
     expect(await envelope(res)).toEqual({
       status: 400,
-      body: { error: "Bad Request", message: "Invalid cookie signature" },
+      body: {
+        error: "Bad Request",
+        code: "INVALID_COOKIE_SIGNATURE",
+        message: "Invalid cookie signature",
+      },
     });
   });
 
@@ -167,7 +228,10 @@ describe("BUG-14: one error envelope { error, message?, details? }", () => {
       await req("POST", "/file", { body: form }),
     );
     expect(code).toBe(422);
-    expect(body).toMatchObject({ error: "Unprocessable Content" });
+    expect(body).toMatchObject({
+      error: "Unprocessable Content",
+      code: "FILE_TYPE_NOT_ALLOWED",
+    });
     expect(typeof body.message).toBe("string");
   });
 });

@@ -1,4 +1,6 @@
 import { Elysia } from "elysia";
+import { EErrorCode } from "@/common/enums/EErrorCode";
+import { UtilHttp } from "@/common/utils/UtilHttp";
 import EnvManager from "@/infrastructure/env/EnvManager";
 import { UtilOrigin } from "./UtilOrigin";
 
@@ -29,7 +31,10 @@ export const PluginCsrf = new Elysia({ name: "PluginCsrf" }).onRequest(
     }
     if (!UtilOrigin.isAllowed(UtilOrigin.requestOrigin(request), env)) {
       set.status = 403;
-      return { error: "Forbidden", message: "Cross-site request rejected" };
+      return UtilHttp.envelope(403, {
+        code: EErrorCode.CROSS_SITE_REQUEST,
+        message: "Cross-site request rejected",
+      });
     }
   },
 );

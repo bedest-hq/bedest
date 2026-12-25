@@ -1,4 +1,5 @@
 import { Elysia } from "elysia";
+import { UtilHttp } from "@/common/utils/UtilHttp";
 import EnvManager from "@/infrastructure/env/EnvManager";
 
 /**
@@ -14,7 +15,7 @@ export const PluginBodyLimit = new Elysia({
     const declared = Number(request.headers.get("content-length") ?? "0");
     if (declared > EnvManager.get().MAX_REQUEST_BODY_BYTES) {
       set.status = 413;
-      return { error: "Payload Too Large" };
+      return UtilHttp.envelope(413);
     }
   },
 );

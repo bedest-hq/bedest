@@ -1,3 +1,4 @@
+import { EErrorCode } from "@/common/enums/EErrorCode";
 import { and, eq, sql } from "drizzle-orm";
 import { IApp, ITenantUserApp, TDbOrTx, UtilTenantScope } from "bedest-core";
 import { UtilHttp } from "@/common/utils/UtilHttp";
@@ -58,7 +59,10 @@ class ServiceInvite {
         existing.status !== EUserStatus.INVITED ||
         existing.tenantId !== data.tenantId
       ) {
-        throw UtilHttp.fail(409, "A user with this e-mail already exists");
+        throw UtilHttp.fail(409, {
+          code: EErrorCode.EMAIL_TAKEN,
+          message: "A user with this e-mail already exists",
+        });
       }
       await tx
         .update(SUser)
@@ -130,7 +134,7 @@ class ServiceInvite {
     meta: ISessionMeta,
   ) {
     if (await ServiceSystem.getMaintenance(c)) {
-      throw UtilHttp.fail(503);
+      throw UtilHttp.fail(503, { code: EErrorCode.MAINTENANCE });
     }
 
     const user = await UtilTenantScope.systemScope(c.db, async (tx) => {
@@ -167,7 +171,10 @@ class ServiceInvite {
     });
 
     if (!user) {
-      throw UtilHttp.fail(400, "Invalid or expired invitation");
+      throw UtilHttp.fail(400, {
+        code: EErrorCode.INVALID_INVITATION,
+        message: "Invalid or expired invitation",
+      });
     }
 
     const session = await ServiceSession.create(c, {

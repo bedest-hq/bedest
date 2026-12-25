@@ -1,3 +1,4 @@
+import { EErrorCode } from "@/common/enums/EErrorCode";
 import { and, eq, sql } from "drizzle-orm";
 import { IApp, UtilTenantScope } from "bedest-core";
 import { UtilHttp } from "@/common/utils/UtilHttp";
@@ -105,7 +106,10 @@ class ServicePasswordReset {
     });
 
     if (!user) {
-      throw UtilHttp.fail(400, "Invalid or expired token");
+      throw UtilHttp.fail(400, {
+        code: EErrorCode.INVALID_TOKEN,
+        message: "Invalid or expired token",
+      });
     }
 
     await ServiceSession.revokeUserSessions(c, user.id);

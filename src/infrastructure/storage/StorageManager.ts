@@ -1,3 +1,4 @@
+import { EErrorCode } from "@/common/enums/EErrorCode";
 import { UtilHttp } from "@/common/utils/UtilHttp";
 import EnvManager from "../env/EnvManager";
 import { logger } from "../logger/logger";
@@ -54,10 +55,10 @@ class StorageManager {
   }
 
   private static notImplemented() {
-    return UtilHttp.fail(
-      501,
-      "The active storage provider does not support presigned URLs",
-    );
+    return UtilHttp.fail(501, {
+      code: EErrorCode.PRESIGN_UNSUPPORTED,
+      message: "The active storage provider does not support presigned URLs",
+    });
   }
 
   /** Test hook: swap the provider; returns a function restoring the old one. */

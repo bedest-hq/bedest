@@ -24,6 +24,7 @@ describe("SEC-25: public tenant resolution", () => {
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({
       error: "Not Found",
+      code: "TENANT_NOT_FOUND",
       message: "Tenant not found",
     });
   });

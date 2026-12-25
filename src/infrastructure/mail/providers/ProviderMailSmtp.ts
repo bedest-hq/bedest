@@ -1,3 +1,4 @@
+import { EErrorCode } from "@/common/enums/EErrorCode";
 import nodemailer from "nodemailer";
 import { UtilHttp } from "@/common/utils/UtilHttp";
 import type { SendMailOptions } from "nodemailer";
@@ -68,7 +69,10 @@ export class ProviderMailSmtp implements IMailProvider {
         { err, to: maskEmail(msg.to), subject: msg.subject },
         "[mail:smtp] sending failed",
       );
-      throw UtilHttp.fail(502, "E-mail could not be sent");
+      throw UtilHttp.fail(502, {
+        code: EErrorCode.MAIL_NOT_SENT,
+        message: "E-mail could not be sent",
+      });
     }
   }
 }

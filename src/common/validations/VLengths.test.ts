@@ -143,6 +143,7 @@ describe("QLT-11: inputs are bounded by their columns", () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({
       error: "Bad Request",
+      code: "FILE_NAME_TOO_LONG",
       message: "File name is longer than 255 characters",
     });
     expect(put).not.toHaveBeenCalled();

@@ -1,3 +1,4 @@
+import { EErrorCode } from "@/common/enums/EErrorCode";
 import {
   S3Client,
   PutObjectCommand,
@@ -174,7 +175,10 @@ export class ProviderS3 implements IProvider {
         throw UtilHttp.fail(416);
       }
       logger.error({ err: error, key }, "Failed to download file from S3");
-      throw UtilHttp.fail(502, "Storage backend error");
+      throw UtilHttp.fail(502, {
+        code: EErrorCode.STORAGE_ERROR,
+        message: "Storage backend error",
+      });
     }
   }
 
@@ -196,7 +200,10 @@ export class ProviderS3 implements IProvider {
         return null;
       }
       logger.error({ err: error, key }, "Failed to read S3 object metadata");
-      throw UtilHttp.fail(502, "Storage backend error");
+      throw UtilHttp.fail(502, {
+        code: EErrorCode.STORAGE_ERROR,
+        message: "Storage backend error",
+      });
     }
   }
 

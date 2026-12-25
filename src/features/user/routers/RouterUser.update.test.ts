@@ -22,7 +22,11 @@ const put = (path: string, body: unknown, cookie: string) =>
     }),
   );
 
-const NO_FIELDS = { error: "Bad Request", message: "No fields to update" };
+const NO_FIELDS = {
+  error: "Bad Request",
+  code: "BAD_REQUEST",
+  message: "No fields to update",
+};
 
 describe("BUG-02: empty update payloads", () => {
   it("[BUG-02] PUT /user/:id with {} → 400 with the documented body", async () => {

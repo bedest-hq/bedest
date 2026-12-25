@@ -1,3 +1,4 @@
+import { EErrorCode } from "@/common/enums/EErrorCode";
 import { sql, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { UtilHttp } from "./UtilHttp";
@@ -43,7 +44,10 @@ export class UtilCursor {
       !TS_RE.test(createdAt) ||
       !UUID_RE.test(id)
     ) {
-      throw UtilHttp.fail(400, "Invalid cursor");
+      throw UtilHttp.fail(400, {
+        code: EErrorCode.INVALID_CURSOR,
+        message: "Invalid cursor",
+      });
     }
     return { createdAt, id };
   }

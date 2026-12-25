@@ -1,3 +1,4 @@
+import { EErrorCode } from "@/common/enums/EErrorCode";
 import { UtilHttp } from "@/common/utils/UtilHttp";
 import {
   IApp,
@@ -99,7 +100,10 @@ class ServiceTenant extends ServiceBase<
         .where(and(eq(SUser.email, email), eq(SUser.isDeleted, false)))
         .limit(1);
       if (taken) {
-        throw UtilHttp.fail(409, "A user with this e-mail already exists");
+        throw UtilHttp.fail(409, {
+          code: EErrorCode.EMAIL_TAKEN,
+          message: "A user with this e-mail already exists",
+        });
       }
 
       const [tenant] = await tx
@@ -157,7 +161,10 @@ class ServiceTenant extends ServiceBase<
     }
     // Never orphan the platform or lock the actor out [SEC-13].
     if (id === c.tenantId) {
-      throw UtilHttp.fail(409, "Cannot delete the tenant of the acting user");
+      throw UtilHttp.fail(409, {
+        code: EErrorCode.TENANT_IS_OWN,
+        message: "Cannot delete the tenant of the acting user",
+      });
     }
     const [target] = await UtilTenantScope.systemScope(c.db, (tx) =>
       tx
@@ -167,7 +174,10 @@ class ServiceTenant extends ServiceBase<
         .limit(1),
     );
     if (target?.isSystem) {
-      throw UtilHttp.fail(409, "Cannot delete the system tenant");
+      throw UtilHttp.fail(409, {
+        code: EErrorCode.TENANT_IS_SYSTEM,
+        message: "Cannot delete the system tenant",
+      });
     }
     // The tenant and its active users go together, marked so a restore
     // can tell them from users deleted before [FEAT-09].
@@ -206,7 +216,10 @@ class ServiceTenant extends ServiceBase<
         .where(and(eq(STenant.id, id), eq(STenant.isDeleted, true)))
         .returning({ id: STenant.id });
       if (!tenant) {
-        throw UtilHttp.fail(404, "Deleted tenant not found");
+        throw UtilHttp.fail(404, {
+          code: EErrorCode.TENANT_NOT_FOUND,
+          message: "Deleted tenant not found",
+        });
       }
 
       const members = await tx
@@ -230,10 +243,10 @@ class ServiceTenant extends ServiceBase<
         .limit(1);
       if (taken) {
         // Thrown inside the transaction: the tenant update rolls back.
-        throw UtilHttp.fail(
-          409,
-          "An e-mail of this tenant is now used by another account",
-        );
+        throw UtilHttp.fail(409, {
+          code: EErrorCode.TENANT_EMAIL_TAKEN,
+          message: "An e-mail of this tenant is now used by another account",
+        });
       }
 
       const restored = await tx
@@ -275,7 +288,10 @@ class ServiceTenant extends ServiceBase<
 
       if (!tenant) {
         // Neutral copy: the endpoint is public [SEC-25].
-        throw UtilHttp.fail(404, "Tenant not found");
+        throw UtilHttp.fail(404, {
+          code: EErrorCode.TENANT_NOT_FOUND,
+          message: "Tenant not found",
+        });
       }
 
       return tenant;

@@ -135,6 +135,7 @@ describe("SEC-26: who may delete a file", () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({
       error: "Conflict",
+      code: "FILE_IN_USE",
       message: "File is in use",
     });
     expect((await remove(id, admin.headers.Cookie)).status).toBe(409);

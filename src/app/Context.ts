@@ -1,3 +1,4 @@
+import { EErrorCode } from "@/common/enums/EErrorCode";
 import { UtilHttp } from "@/common/utils/UtilHttp";
 import { jwt } from "@elysiajs/jwt";
 import Elysia from "elysia";
@@ -95,7 +96,7 @@ class Context {
             (await ServiceSystem.getMaintenance({ db, nowDatetime })) &&
             payload.role !== EUserRole.SYSTEM
           ) {
-            throw UtilHttp.fail(503);
+            throw UtilHttp.fail(503, { code: EErrorCode.MAINTENANCE });
           }
 
           const session: ISession = {

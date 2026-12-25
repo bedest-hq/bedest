@@ -8,7 +8,7 @@ Measured on branch `fix/review-remediation` (non-test `src/**/*.ts`): 72 files e
 
 | Area | Files |
 | --- | --- |
-| HTTP plumbing | `app/Shutdown.ts`, `app/Swagger.ts`, `app/plugins/PluginBodyLimit.ts`, `PluginCsrf.ts`, `PluginSecurityHeaders.ts`, `UtilOrigin.ts`, `infrastructure/error/ErrorHandler.ts`, `common/utils/UtilHttp.ts`, `common/types/IApiError.ts` |
+| HTTP plumbing | `app/Shutdown.ts`, `app/Swagger.ts`, `app/plugins/PluginBodyLimit.ts`, `PluginCsrf.ts`, `PluginSecurityHeaders.ts`, `UtilOrigin.ts`, `infrastructure/error/ErrorHandler.ts`, `common/utils/UtilHttp.ts`, `common/types/IApiError.ts` (`common/enums/EErrorCode.ts` differs by the codes of features that lite does not have) |
 | Auth | `features/auth/routers/RouterAuth.ts`, `auth/utils/UtilAuth.ts`, `auth/validations/VPassword.ts`, `session/utils/UtilSessionCache.ts`, `session/schemas/SRevokedRefreshToken.ts` |
 | Users | `user/enums/EUserRole.ts`, `user/utils/UtilEmail.ts`, `user/validations/VUserRole.ts`, `VUserInput.ts` |
 | Storage | `storage/enums/EStorageStatus.ts`, `storage/validations/VStorageInput.ts`, `storage/utils/UtilStorage.ts`, `storage/routers/RouterStoragePublic.ts` |

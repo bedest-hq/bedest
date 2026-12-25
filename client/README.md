@@ -18,7 +18,7 @@ const login = await client.api.v1.auth.login.post({
   password: "a-long-enough-password",
 });
 if (login.error) {
-  // login.error.value is { error, message?, details? } (IApiError)
+  // login.error.value is { error, code, message?, details? } (IApiError)
 }
 
 const me = await client.api.v1.user.self.get();

@@ -98,10 +98,16 @@ client/                # Type-only Eden Treaty client (imports `type App`)
 Every error has the same body:
 
 ```json
-{ "error": "Bad Request", "message": "Validation failed", "details": [{ "field": "email", "message": "Expected string to match 'email' format" }] }
+{ "error": "Bad Request", "code": "VALIDATION_FAILED", "message": "Validation failed", "details": [{ "field": "email", "message": "Expected string to match 'email' format" }] }
 ```
 
-`error` is the HTTP reason phrase, `message` an optional explanation and `details` the invalid fields of a validation error. Throw HTTP errors with `UtilHttp.fail(status, message?, details?)`; the global `ErrorHandler` maps everything else (unknown routes, malformed bodies, Postgres errors such as `23505` → 409, `23503` → 400, `22001` → 400) to the same shape. Unexpected errors answer `{ "error": "Internal Server Error", "requestId": "…" }` only — the `requestId` matches the access log line. Clients get the type as `IApiError`.
+`error` is the HTTP reason phrase, `code` a stable identifier, `message` an optional English explanation and `details` the invalid fields of a validation error. Throw HTTP errors with `UtilHttp.fail(status, message?, details?)`, or with `{ code, message? }` in place of the message; the global `ErrorHandler` maps everything else (unknown routes, malformed bodies, Postgres errors such as `23505` → 409, `23503` → 400, `22001` → 400) to the same shape. Unexpected errors answer `{ "error": "Internal Server Error", "code": "INTERNAL_SERVER_ERROR", "requestId": "…" }` only — the `requestId` matches the access log line. Clients get the type as `IApiError`.
+
+Branch on `code` and translate by it, never by `message`, whose wording may change. The template's codes are in `EErrorCode` (`src/common/enums/`); an error without one of its own gets the reason phrase of its status (`404` → `NOT_FOUND`). Keep your application's codes in an enum of your own, so that updates of the template do not conflict:
+
+```ts
+throw UtilHttp.fail(409, { code: "SLOT_TAKEN", message: "The slot is taken" });
+```
 
 ### Status codes and guards
 
@@ -382,7 +388,7 @@ This release changes behaviour and configuration. Before deploying:
 3. **Provision the database roles** (`ProvisionRoles`), point `DATABASE_USER` at the new runtime login and `DATABASE_MIGRATION_*` at the schema owner, then run the migrations as the owner. They add RLS forcing, append-only audit logs, new columns and tables, and clean up data where needed (duplicate e-mails soft-deleted, cross-tenant file references cleared, orphan sessions deleted).
 4. **Redact old audit rows**: `bun run src/scripts/audit/RedactAuditLogs.ts`, then with `--apply`; rotate any password that may have been stored in clear.
 5. **Update clients**:
-   * Error bodies are always `{ error, message?, details?, requestId? }`.
+   * Error bodies are always `{ error, code, message?, details?, requestId? }`.
    * `POST /auth/refresh` returns `{ success: true }`; tokens only travel in cookies. The refresh cookie moved to `Path=/api/v1/auth; SameSite=Strict`, and tokens need `iss`/`aud`/`typ`: every user signs in once after the deploy.
    * Plan checks answer `403 PLAN_UPGRADE_REQUIRED` instead of `426`.
    * New passwords need 12–128 characters.

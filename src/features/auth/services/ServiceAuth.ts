@@ -1,3 +1,4 @@
+import { EErrorCode } from "@/common/enums/EErrorCode";
 import { UtilHttp } from "@/common/utils/UtilHttp";
 import { and, eq, sql } from "drizzle-orm";
 import { SUser } from "../../user/schemas/SUser";
@@ -18,7 +19,10 @@ import ServiceLoginLockout, { emailHashOf } from "./ServiceLoginLockout";
 const DUMMY_HASH = await Bun.password.hash("invalid_dummy_password");
 
 const invalidCredentials = () =>
-  UtilHttp.fail(401, "Invalid email or password");
+  UtilHttp.fail(401, {
+    code: EErrorCode.INVALID_CREDENTIALS,
+    message: "Invalid email or password",
+  });
 
 class ServiceAuth {
   /** Active user of an active tenant, straight from the database. */
@@ -156,7 +160,7 @@ class ServiceAuth {
     await ServiceLoginLockout.reset(c, emailHash);
 
     if ((await ServiceSystem.getMaintenance(c)) && user.role !== "SYSTEM") {
-      throw UtilHttp.fail(503);
+      throw UtilHttp.fail(503, { code: EErrorCode.MAINTENANCE });
     }
 
     const session = await ServiceSession.create(c, {

@@ -113,7 +113,11 @@ describe("PERF-02: cursor pagination", () => {
       );
       expect(res).toEqual({
         status: 400,
-        body: { error: "Bad Request", message: "Invalid cursor" },
+        body: {
+          error: "Bad Request",
+          code: "INVALID_CURSOR",
+          message: "Invalid cursor",
+        },
       });
     }
   });

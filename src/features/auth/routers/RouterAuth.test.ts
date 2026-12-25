@@ -108,6 +108,7 @@ describe("RouterAuth", () => {
     // The shared error envelope [BUG-14]; identical for both cases.
     expect(nonExistentEmailRes.error?.value as unknown).toStrictEqual({
       error: "Unauthorized",
+      code: "INVALID_CREDENTIALS",
       message: "Invalid email or password",
     });
   });

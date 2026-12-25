@@ -73,13 +73,20 @@ describe("BUG-18: downloads are streamed", () => {
 
   it("[BUG-18] a backend failure is a 5xx, not a 404", async () => {
     const spy = spyOn(StorageManager.default, "download").mockImplementation(
-      () => Promise.reject(UtilHttp.fail(502, "Storage backend error")),
+      () =>
+        Promise.reject(
+          UtilHttp.fail(502, {
+            code: "STORAGE_ERROR",
+            message: "Storage backend error",
+          }),
+        ),
     );
     try {
       const res = await download(await insertFile());
       expect(res.status).toBe(502);
       expect(await res.json()).toEqual({
         error: "Bad Gateway",
+        code: "STORAGE_ERROR",
         message: "Storage backend error",
       });
     } finally {

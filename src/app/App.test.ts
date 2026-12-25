@@ -17,13 +17,19 @@ describe("QLT-01: createApp builds the app without listening", () => {
 
     const missing = await get("/api/v1/nowhere");
     expect(missing.status).toBe(404);
-    expect(await missing.json()).toEqual({ error: "Not Found" });
+    expect(await missing.json()).toEqual({
+      error: "Not Found",
+      code: "NOT_FOUND",
+    });
   });
 
   it("[QLT-01] mounts the v1 routes behind authentication", async () => {
     const self = await get("/api/v1/user/self");
     expect(self.status).toBe(401);
-    expect(await self.json()).toEqual({ error: "Unauthorized" });
+    expect(await self.json()).toEqual({
+      error: "Unauthorized",
+      code: "UNAUTHORIZED",
+    });
   });
 
   it("[QLT-01] has no server until the caller listens", () => {

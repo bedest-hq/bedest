@@ -1,3 +1,4 @@
+import { EErrorCode } from "@/common/enums/EErrorCode";
 import { UtilHttp } from "@/common/utils/UtilHttp";
 import { Elysia, t } from "elysia";
 import Context from "@/app/Context";
@@ -299,7 +300,10 @@ export const RouterAuth = new Elysia({ prefix: "/auth", tags: ["Auth"] })
         "/sessions/:id",
         async ({ params, userRuntime, cookie }) => {
           if (!(await ServiceSession.revokeOwn(userRuntime, params.id))) {
-            throw UtilHttp.fail(404, "Session not found");
+            throw UtilHttp.fail(404, {
+              code: EErrorCode.SESSION_NOT_FOUND,
+              message: "Session not found",
+            });
           }
           // Revoking the current session signs this device out too.
           if (params.id === userRuntime.session.sessionId) {

@@ -93,11 +93,15 @@ describe("FEAT-04: request ids", () => {
     expect(boom.status).toBe(500);
     expect(await boom.json()).toEqual({
       error: "Internal Server Error",
+      code: "INTERNAL_SERVER_ERROR",
       requestId: boom.headers.get("x-request-id"),
     });
 
     const missing = await mini.handle(new Request("http://localhost/missing"));
-    expect(await missing.json()).toEqual({ error: "Not Found" });
+    expect(await missing.json()).toEqual({
+      error: "Not Found",
+      code: "NOT_FOUND",
+    });
   });
 });
 

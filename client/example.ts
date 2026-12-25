@@ -15,7 +15,7 @@ export const loadProfile = async () => {
     password: "a-long-enough-password",
   });
   if (login.error) {
-    // { error, message?, details? } (IApiError) [BUG-14]
+    // { error, code, message?, details? } (IApiError) [BUG-14]
     return null;
   }
   const me = await client.api.v1.user.self.get();

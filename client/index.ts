@@ -6,6 +6,9 @@ export type { App };
 /** The body of every error response [BUG-14]. */
 export type { IApiError, IApiErrorDetail } from "../src/common/types/IApiError";
 
+/** The `code` values of the template, for example to translate them. */
+export { EErrorCode } from "../src/common/enums/EErrorCode";
+
 export type TreatyOptions = Parameters<typeof treaty<App>>[1];
 
 /**

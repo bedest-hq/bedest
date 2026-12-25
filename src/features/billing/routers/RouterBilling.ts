@@ -1,3 +1,4 @@
+import { EErrorCode } from "@/common/enums/EErrorCode";
 import { UtilHttp } from "@/common/utils/UtilHttp";
 import { Elysia, t } from "elysia";
 import { Value } from "@sinclair/typebox/value";
@@ -29,18 +30,27 @@ export const RouterBilling = new Elysia({
       );
 
       if (!isValid) {
-        throw UtilHttp.fail(401, "Invalid webhook signature");
+        throw UtilHttp.fail(401, {
+          code: EErrorCode.WEBHOOK_SIGNATURE_INVALID,
+          message: "Invalid webhook signature",
+        });
       }
 
       let parsed: unknown;
       try {
         parsed = JSON.parse(body);
       } catch {
-        throw UtilHttp.fail(400, "Invalid JSON payload");
+        throw UtilHttp.fail(400, {
+          code: EErrorCode.WEBHOOK_PAYLOAD_INVALID,
+          message: "Invalid JSON payload",
+        });
       }
 
       if (!Value.Check(VStripeEvent, parsed)) {
-        throw UtilHttp.fail(400, "Invalid event payload");
+        throw UtilHttp.fail(400, {
+          code: EErrorCode.WEBHOOK_PAYLOAD_INVALID,
+          message: "Invalid event payload",
+        });
       }
 
       return await ServiceBilling.handleEvent({ db, nowDatetime }, parsed);
