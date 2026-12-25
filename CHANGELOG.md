@@ -62,6 +62,22 @@ Remediation release: security, correctness, operations and the missing account f
 
 * **Redact plaintext secrets already stored in audit logs [SEC-06].** Older versions stored fields such as `currentPassword` unredacted in `system_audit_logs.payload`. After upgrading run `bun run src/scripts/audit/RedactAuditLogs.ts` (dry run, reports the number of affected rows) and then `bun run src/scripts/audit/RedactAuditLogs.ts --apply` (rewrites them in batches of 500). Rotate any password that may have been exposed.
 
+## [2.2.0](https://github.com/bedest-hq/bedest/compare/v2.1.1...v2.2.0) (2026-12-25)
+
+
+### Features
+
+* **errors:** add a stable code to every error response ([2117c01](https://github.com/bedest-hq/bedest/commit/2117c01ab025e76ef554b0a50b5f1547a7e882e6))
+* **notification:** add a service that creates notifications ([b6aa78e](https://github.com/bedest-hq/bedest/commit/b6aa78ee1550ffa2a84182056c53bd5cdf4b2556))
+* **storage:** separate size limit for presigned uploads ([e1ae9d6](https://github.com/bedest-hq/bedest/commit/e1ae9d6000e3b70e880c53b97a65f617e743492d))
+
+
+### Bug Fixes
+
+* **database:** fail when a migration was skipped ([23b2858](https://github.com/bedest-hq/bedest/commit/23b2858b1be50b9fc8cfab05058da7270f24bb80))
+* **storage:** sign presigned uploads without a checksum ([02bf448](https://github.com/bedest-hq/bedest/commit/02bf4487518d196fe72ad976369a98acdb388906))
+* **storage:** stream downloads at the client's pace with Bun 1.4.2 ([087dc68](https://github.com/bedest-hq/bedest/commit/087dc683897fc98261b9404205bafce4c0437964))
+
 ## [2.1.1](https://github.com/bedest-hq/bedest/compare/v2.1.0...v2.1.1) (2026-12-24)
 
 
