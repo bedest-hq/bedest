@@ -1,3 +1,4 @@
+import EnvManager from "@/infrastructure/env/EnvManager";
 import { UtilHttp } from "@/common/utils/UtilHttp";
 import { SStorage } from "../schemas/SStorage";
 
@@ -21,6 +22,10 @@ import { storageExtensionFor, UtilStorage } from "../utils/UtilStorage";
 /** type/subtype without parameters, lower case (Image/PNG; x=y is image/png). */
 const mediaTypeOf = (contentType: string | undefined) =>
   (contentType ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+
+/** Largest presigned upload; the direct limit unless configured. */
+const presignMaxBytes = () =>
+  EnvManager.get().STORAGE_PRESIGN_MAX_BYTES ?? UtilStorage.maxBytes();
 
 class ServiceStorage extends ServiceBaseTenant<typeof SStorage, string> {
   constructor() {
@@ -272,14 +277,15 @@ class ServiceStorage extends ServiceBaseTenant<typeof SStorage, string> {
         "The active storage provider does not support presigned URLs",
       );
     }
-    // Same allowlist and size limit as direct uploads [SEC-10].
+    // Same allowlist as direct uploads [SEC-10]; the size may differ.
     if (!UtilStorage.allowedTypes().includes(data.mimeType)) {
       throw UtilHttp.fail(400, `File type ${data.mimeType} is not allowed`);
     }
-    if (data.size > UtilStorage.maxBytes()) {
+    const maxBytes = presignMaxBytes();
+    if (data.size > maxBytes) {
       throw UtilHttp.fail(
         400,
-        `File exceeds the maximum size of ${UtilStorage.maxBytes()} bytes`,
+        `File exceeds the maximum size of ${maxBytes} bytes`,
       );
     }
 

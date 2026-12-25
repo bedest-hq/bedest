@@ -141,6 +141,20 @@ describe("EnvManager (SEC-18)", () => {
       }),
     ).toThrow(/MAX_REQUEST_BODY_BYTES/);
   });
+
+  it("STORAGE_PRESIGN_MAX_BYTES is optional and not tied to the body limit", () => {
+    const presignMax = (value?: number) =>
+      new EnvManager().init({
+        ...validRaw(),
+        STORAGE_PRESIGN_MAX_BYTES: value === undefined ? undefined : `${value}`,
+      }).STORAGE_PRESIGN_MAX_BYTES;
+    expect(presignMax()).toBeUndefined();
+    // storage_files.size is int4: a larger limit would end in a 500.
+    expect(presignMax(2_147_483_647)).toBe(2_147_483_647);
+    expect(() => presignMax(2_147_483_648)).toThrow(
+      /STORAGE_PRESIGN_MAX_BYTES/,
+    );
+  });
 });
 
 describe("EnvManager (FEAT-06)", () => {

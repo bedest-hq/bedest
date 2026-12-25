@@ -8,6 +8,8 @@ import {
   testHeaders,
 } from "@/common/tests/TestManager.test";
 import { ErrorHandler } from "@/infrastructure/error/ErrorHandler";
+import EnvManager from "@/infrastructure/env/EnvManager";
+import { UtilStorage } from "../utils/UtilStorage";
 import { SStorage } from "../schemas/SStorage";
 import { EStorageStatus } from "../enums/EStorageStatus";
 import { createRouterStorage } from "./RouterStorage";
@@ -84,6 +86,26 @@ describe("SEC-10: no stored XSS through uploads", () => {
       { headers: await testHeaders() },
     );
     expect(res.status).toBe(400);
+  });
+
+  it("STORAGE_PRESIGN_MAX_BYTES raises the limit of presigned uploads only", async () => {
+    const limit = test_env.MAX_REQUEST_BODY_BYTES * 10;
+    const env = spyOn(EnvManager, "get").mockReturnValue({
+      ...test_env,
+      STORAGE_PRESIGN_MAX_BYTES: limit,
+    });
+    try {
+      const presign = async (size: number) =>
+        await api.storage["presign-upload"].post(
+          { name: "big.png", mimeType: "image/png", size },
+          { headers: await testHeaders() },
+        );
+      expect((await presign(limit)).status).toBe(200);
+      expect((await presign(limit + 1)).status).toBe(400);
+      expect(UtilStorage.maxBytes()).toBe(test_env.STORAGE_MAX_BYTES);
+    } finally {
+      env.mockRestore();
+    }
   });
 
   it("[SEC-10] the presigned PUT signs Content-Type and Content-Length and the row starts PENDING", async () => {

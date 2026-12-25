@@ -122,11 +122,11 @@ Every error has the same body:
 
 ### Storage
 
-`StorageManager` uses S3 (any S3-compatible store; `S3_FORCE_PATH_STYLE=true` for MinIO) when the `S3_*` credentials are set, otherwise `LOCAL_STORAGE_PATH`. Uploads are checked against `STORAGE_ALLOWED_TYPES` and `STORAGE_MAX_BYTES`; downloads are streamed from the provider (never buffered). Files are served with `X-Content-Type-Options: nosniff`, a sandboxing CSP and `Cross-Origin-Resource-Policy: same-site`; only JPEG/PNG/WebP/PDF and MP4/WebM are shown inline.
+`StorageManager` uses S3 (any S3-compatible store; `S3_FORCE_PATH_STYLE=true` for MinIO) when the `S3_*` credentials are set, otherwise `LOCAL_STORAGE_PATH`. Uploads are checked against `STORAGE_ALLOWED_TYPES` and `STORAGE_MAX_BYTES` (`STORAGE_PRESIGN_MAX_BYTES` for presigned ones); downloads are streamed from the provider (never buffered). Files are served with `X-Content-Type-Options: nosniff`, a sandboxing CSP and `Cross-Origin-Resource-Policy: same-site`; only JPEG/PNG/WebP/PDF and MP4/WebM are shown inline.
 
 Presigned uploads: `POST /storage/presign-upload` (signs type and size) → client `PUT`s the file to the URL → `POST /storage/:id/complete` checks size and type and makes the file `READY`. Files that are never completed are removed after 24 hours; soft-deleted files are purged after `STORAGE_PURGE_AFTER_DAYS`.
 
-**Videos** are opt-in: add `video/mp4` (and/or `video/webm`) to `STORAGE_ALLOWED_TYPES` and raise `STORAGE_MAX_BYTES` and `MAX_REQUEST_BODY_BYTES`. File responses answer single `Range` requests with `206 Partial Content`, so players can seek.
+**Videos** are opt-in: add `video/mp4` (and/or `video/webm`) to `STORAGE_ALLOWED_TYPES`. With S3, raise only `STORAGE_PRESIGN_MAX_BYTES` and upload with a presigned URL: the file never passes through the API, so its body limit can stay small. For direct uploads raise `STORAGE_MAX_BYTES` and `MAX_REQUEST_BODY_BYTES`. File responses answer single `Range` requests with `206 Partial Content`, so players can seek.
 
 **Public files.** Files need a session (`/storage/:id/view`, `/storage/:id/download`) unless they are marked public: send `isPublic=true` with the upload, or `PATCH /storage/:id` `{ "isPublic": true }` later (uploader or ADMIN). Visitors then load them from `GET /api/v1/public/files/:id`, on any site. Browsers and CDNs may cache them for five minutes, so a file made private or deleted can stay visible that long.
 
@@ -244,7 +244,8 @@ The server validates its environment once at start (`EnvManager`, schema `VEnv`)
 | `SMTP_SECURE` | no | `false` | TLS from the first byte (port 465); `false` uses STARTTLS when offered. |
 | `LOCAL_STORAGE_PATH` | no | — | Local storage folder (used when S3 is not configured). |
 | `STORAGE_ALLOWED_TYPES` | no | `image/jpeg,image/png,image/webp,application/pdf` | MIME allowlist for uploads and presigned uploads. |
-| `STORAGE_MAX_BYTES` | no | `5242880` | Largest stored file. |
+| `STORAGE_MAX_BYTES` | no | `5242880` | Largest file of a direct upload. |
+| `STORAGE_PRESIGN_MAX_BYTES` | no | `STORAGE_MAX_BYTES` | Largest file of a presigned upload; independent of `MAX_REQUEST_BODY_BYTES`, at most `2147483647`. |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET` | no | — | S3 storage (all but the endpoint required to enable it). |
 | `S3_FORCE_PATH_STYLE` | no | `false` | Path-style URLs (MinIO); `false` = virtual-hosted (AWS). |
 | `JOBS_ENABLED` | no | `true` | Run the background jobs on this node. |

@@ -76,8 +76,13 @@ export const VEnv = t.Object({
     minLength: 1,
     default: "image/jpeg,image/png,image/webp,application/pdf",
   }),
-  // Maximum size of one stored file, in bytes (default 5 MiB).
+  // Maximum size of one directly uploaded file, in bytes (default 5 MiB).
   STORAGE_MAX_BYTES: Type.Integer({ minimum: 1, default: 5 * 1024 * 1024 }),
+  // The same for presigned uploads, which go straight to S3 and never pass
+  // through the API; default STORAGE_MAX_BYTES. storage_files.size is int4.
+  STORAGE_PRESIGN_MAX_BYTES: t.Optional(
+    Type.Integer({ minimum: 1, maximum: 2_147_483_647 }),
+  ),
 
   S3_ENDPOINT: t.Optional(t.String()),
   S3_REGION: t.Optional(t.String()),
