@@ -300,7 +300,7 @@ docker compose up -d
 ```
 
 * **Build.** `bun run build` bundles the server (`dist/index.js`), the migration runner (`dist/migrate.js`) and the role provisioning (`dist/provision-roles.js`) with `bun build`; it does not produce a standalone executable. `bun run start` runs `dist/index.js` with `NODE_ENV=production`.
-* **Migrations.** Never on server start: run `bun run db:migrate:prod` (or `dist/migrate.js`) as the schema owner before starting a new version. Committed migrations are never edited.
+* **Migrations.** Never on server start: run `bun run db:migrate:prod` (or `dist/migrate.js`) as the schema owner before starting a new version. Committed migrations are never edited. The runner fails when a migration is older than the newest applied one, which drizzle would skip silently. This happens when an update of this template brings migrations into a project that has its own: keep the project's `drizzle/meta`, run `bun run db:generate --name <reason>` (with `--custom` if it finds no change), put the template's SQL into the generated file and delete the template's `.sql` files.
 * **Health checks.** `GET /api/health/live` (process up) and `GET /api/health/ready` (database, Redis when configured, storage; `503` while shutting down or when a dependency fails). Point the orchestrator's liveness and readiness probes at them.
 * **Shutdown.** On `SIGTERM`/`SIGINT` the server reports not-ready, stops accepting connections, closes sockets, stops the jobs and closes Redis and the database within `SHUTDOWN_TIMEOUT_MS`.
 * **Replicas.** Configure `REDIS_URL` so rate limits, invalidations and WebSocket events are shared; jobs are safe on every node (advisory lock), or set `JOBS_ENABLED=false` on extra replicas.
