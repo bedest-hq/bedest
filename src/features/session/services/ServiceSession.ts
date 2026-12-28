@@ -14,6 +14,13 @@ const revokedKey = (sessionId: string) => `session:revoked:${sessionId}`;
 /** lastUsedAt is written at most this often per session [FEAT-05]. */
 const LAST_USED_RESOLUTION_MS = 5 * 60 * 1000;
 
+/**
+ * How long a rotated refresh token still leads to its session [SEC-09]. A
+ * client that lost the answer (dropped connection, closed page) and a second
+ * tab that refreshes at the same moment both present the old token honestly.
+ */
+const ROTATION_GRACE_MS = 30 * 1000;
+
 /** Client metadata stored with a session (truncated to the columns). */
 export interface ISessionMeta {
   ip?: string;
@@ -178,10 +185,12 @@ class ServiceSession {
   /**
    * Atomically rotates a refresh session [SEC-09]: the old row is deleted
    * with `DELETE ... RETURNING` and the new one inserted in the same
-   * transaction, so two concurrent refreshes cannot both succeed. A session
-   * id that was already rotated away is token reuse: every session of its
-   * family is revoked. `resolvePrincipal` re-reads the user inside the
-   * transaction; `undefined` rejects the refresh.
+   * transaction, so a login never has two sessions. A session id that was
+   * rotated away within ROTATION_GRACE_MS leads to the family's current
+   * session, if that was not revoked; both holders then share one token, so
+   * a thief is still found at the next rotation. After that it is token
+   * reuse: every session of the family is revoked. `resolvePrincipal`
+   * re-reads the user inside the transaction; `undefined` rejects the refresh.
    */
   async rotate<TPrincipal extends { userId: string; tenantId: string }>(
     c: IApp,
@@ -209,13 +218,36 @@ class ServiceSession {
 
       if (!old) {
         const [reused] = await tx
-          .select({ familyId: SRevokedRefreshToken.familyId })
+          .select({
+            familyId: SRevokedRefreshToken.familyId,
+            revokedAt: SRevokedRefreshToken.revokedAt,
+          })
           .from(SRevokedRefreshToken)
           .where(eq(SRevokedRefreshToken.sessionId, sessionId))
           .limit(1);
         if (!reused) {
           return { kind: "invalid" as const, revoked: [] };
         }
+
+        const ageMs = c.nowDatetime.getTime() - reused.revokedAt.getTime();
+        if (ageMs <= ROTATION_GRACE_MS) {
+          const [current] = await tx
+            .select({ id: SSession.id, userId: SSession.userId })
+            .from(SSession)
+            .where(
+              and(
+                eq(SSession.familyId, reused.familyId),
+                gt(SSession.expiresAt, c.nowDatetime),
+              ),
+            )
+            .limit(1);
+          const principal =
+            current && (await resolvePrincipal(tx, current.userId));
+          return principal
+            ? { kind: "rotated" as const, principal, sessionId: current.id }
+            : { kind: "invalid" as const, revoked: [] };
+        }
+
         const family = await tx
           .delete(SSession)
           .where(eq(SSession.familyId, reused.familyId))

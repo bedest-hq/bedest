@@ -44,7 +44,7 @@ Bedest handles the hard parts of a B2B SaaS backend from day one: multi-tenancy 
 The reusable building blocks (base services, tenant scoping, guards, validation primitives) live in the separate package [`bedest-core`](https://github.com/bedest-hq/bedest-core).
 
 * **Tenant isolation in the database**: every tenant table has an RLS policy, RLS is forced (owners included), and the API connects as a non-privileged role. Queries run in `UtilTenantScope.tenantScope` (one tenant) or `systemScope` (explicit cross-tenant access).
-* **Accounts**: HttpOnly cookie sessions with refresh-token rotation and reuse detection, session list and revocation, account lockout, password reset and invitations by e-mail.
+* **Accounts**: HttpOnly cookie sessions with refresh-token rotation and reuse detection (with 30 seconds of grace for a lost answer or a second tab), session list and revocation, account lockout, password reset and invitations by e-mail.
 * **Append-only audit trail**: routes declare `audit: { entity, action? }`; rows are written after the response with secrets scrubbed, and the database refuses `UPDATE`/`DELETE` on `system_audit_logs` (grants and a trigger).
 * **Real time**: WebSocket notifications (`/api/v1/notifications/live`) per user or tenant, fanned out across nodes through Redis when configured; sockets close when their session is revoked or their access token expires.
 * **Storage**: S3/MinIO or local disk, type allowlist and size limit, streamed downloads, presigned uploads that are verified before they become visible.
